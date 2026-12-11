@@ -8,7 +8,7 @@ import subprocess
 import time
 import json
 import os
-from typing import List
+from typing import List, Dict, Any
 
 from smfc.fancontroller import FanController
 from smfc.ipmi import Ipmi
@@ -82,6 +82,51 @@ class GpuFc(FanController):
             raise RuntimeError(f"{command_path} timed out after {SMI_TIMEOUT} seconds: {' '.join(args)}") from e
         return r
 
+    def _parse_amd_smi_temps(self, data: Dict[str, Any]) -> None:
+        """Parse amd-smi metric -t --json output into self.gpu_temperature.
+        Iterates in gpu_device_ids order to match NVIDIA/rocm-smi paths.
+        """
+        temp_key_map = {
+            0: "hotspot",  # junction
+            1: "edge",
+            2: "mem"
+        }
+        sensor_key = temp_key_map[self.config.amd_temp_sensor]
+
+        # Build index -> temperature dict from JSON (order-independent)
+        gpu_temps: Dict[int, float] = {}
+        for gpu_entry in data.get("gpu_data", []):
+            gpu_idx = gpu_entry.get("gpu")
+            if gpu_idx is not None and gpu_idx in self.config.gpu_device_ids:
+                temp_data = gpu_entry.get("temperature", {})
+                sensor_data = temp_data.get(sensor_key, {})
+                value = sensor_data.get("value")
+                if value is not None:
+                    gpu_temps[gpu_idx] = float(value)
+                else:
+                    raise ValueError(f"No temperature value for {sensor_key} on gpu{gpu_idx}")
+
+        # Fill self.gpu_temperature in configured gpu_device_ids order
+        self.gpu_temperature = []
+        for gid in self.config.gpu_device_ids:
+            if gid in gpu_temps:
+                self.gpu_temperature.append(gpu_temps[gid])
+            else:
+                raise ValueError(f"gpu{gid} not found in amd-smi output")
+
+    def _parse_rocm_smi_temps(self, data: Dict[str, Any]) -> None:
+        """Parse rocm-smi -t --json output into self.gpu_temperature."""
+        temp_key = Config.CV_AMD_TEMP_KEYS[self.config.amd_temp_sensor]
+        self.gpu_temperature = []
+        for gid in self.config.gpu_device_ids:
+            card_key = f"card{gid}"
+            if card_key not in data:
+                raise ValueError(f"{card_key} not found in rocm-smi output")
+            card_data = data[card_key]
+            if temp_key not in card_data:
+                raise ValueError(f"No temperature data found for {card_key}")
+            self.gpu_temperature.append(float(card_data[temp_key]))
+
     def _get_nth_temp(self, index: int) -> float:
         """Get the temperature of the nth element in the GPU device list.
         Args:
@@ -117,23 +162,7 @@ class GpuFc(FanController):
                         data = json.loads(r.stdout)
                     except json.JSONDecodeError as e:
                         raise ValueError(f"Failed to parse amd-smi JSON output: {e}") from e
-                    self.gpu_temperature = []
-                    temp_key_map = {
-                        0: "edge",
-                        1: "hotspot",
-                        2: "mem"
-                    }
-                    sensor_key = temp_key_map[self.config.amd_temp_sensor]
-                    for gpu_entry in data.get("gpu_data", []):
-                        gpu_idx = gpu_entry.get("gpu")
-                        if gpu_idx in self.config.gpu_device_ids:
-                            temp_data = gpu_entry.get("temperature", {})
-                            sensor_data = temp_data.get(sensor_key, {})
-                            value = sensor_data.get("value")
-                            if value is not None:
-                                self.gpu_temperature.append(float(value))
-                            else:
-                                raise ValueError(f"No temperature value for {sensor_key} on gpu{gpu_idx}")
+                    self._parse_amd_smi_temps(data)
                 else:
                     # rocm-smi -t --json (legacy)
                     r = self._exec_smi(self.config.rocm_smi_path, ["-t", "--json"])
@@ -142,16 +171,7 @@ class GpuFc(FanController):
                         data = json.loads(r.stdout)
                     except json.JSONDecodeError as e:
                         raise ValueError(f"Failed to parse rocm-smi JSON output: {e}") from e
-                    self.gpu_temperature = []
-                    temp_key = Config.CV_AMD_TEMP_KEYS[self.config.amd_temp_sensor]
-                    for gid in self.config.gpu_device_ids:
-                        card_key = f"card{gid}"
-                        if card_key not in data:
-                            raise ValueError(f"{card_key} not found in rocm-smi output")
-                        card_data = data[card_key]
-                        if temp_key not in card_data:
-                            raise ValueError(f"No temperature data found for {card_key}")
-                        self.gpu_temperature.append(float(card_data[temp_key]))
+                    self._parse_rocm_smi_temps(data)
 
         return self.gpu_temperature[index]
 
