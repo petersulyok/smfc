@@ -25,6 +25,18 @@ def _amd_smi_json(*hotspots) -> str:
     return json.dumps({"gpu_data": [{"gpu": i, "temperature": {"hotspot": h}} for i, h in enumerate(hotspots)]})
 
 
+# Temperature sections in the layout of recorded `amd-smi metric --json` outputs. A data center GPU (MI300X) has no edge
+# sensor, and its extra sensors are lists and nested objects. An integrated GPU has an edge sensor only.
+AMD_SMI_MI300X = {"edge": "N/A", "hotspot": {"value": 58, "unit": "C"}, "mem": {"value": 40, "unit": "C"},
+                  "hbm_stacks": ["N/A", "N/A"], "mid": ["N/A", "N/A"], "aid": ["N/A", "N/A"],
+                  "xcd": {"xcp_0": ["N/A", "N/A"]}}
+AMD_SMI_DISCRETE = {"edge": {"value": 28, "unit": "C"}, "hotspot": {"value": 38, "unit": "C"},
+                    "mem": {"value": 48, "unit": "C"}, "hbm_stacks": ["N/A", "N/A"], "mid": ["N/A", "N/A"],
+                    "aid": ["N/A", "N/A"], "xcd": "N/A"}
+AMD_SMI_INTEGRATED = {"edge": {"value": 42, "unit": "C"}, "hotspot": "N/A", "mem": "N/A", "hbm_stacks": "N/A",
+                      "mid": "N/A", "aid": "N/A", "xcd": "N/A"}
+
+
 class TestGpuFc:
     """Unit test class for smfc.GpuFc() class"""
 
@@ -259,6 +271,40 @@ class TestGpuFc:
         mocker.patch("smfc.GpuFc._exec_smi", mock_exec)
         assert [fc._get_nth_temp(0), fc._get_nth_temp(1)] == [55.0, 45.0], f"{f}: order"
         mock_exec.assert_called_once_with("/opt/smi", ["metric", "-t", "--json"])
+
+    @pytest.mark.parametrize(
+        "gpus, gpu_device_ids, amd_temp, expected",
+        [
+            pytest.param([AMD_SMI_MI300X], [0], 0, [58.0], id="mi300x-junction"),
+            pytest.param([AMD_SMI_MI300X], [0], 1, None, id="mi300x-edge-na"),
+            pytest.param([AMD_SMI_MI300X], [0], 2, [40.0], id="mi300x-memory"),
+            pytest.param([AMD_SMI_DISCRETE, AMD_SMI_INTEGRATED], [0], 0, [38.0], id="discrete-only"),
+            pytest.param([AMD_SMI_DISCRETE, AMD_SMI_INTEGRATED], [0, 1], 0, None, id="integrated-junction-na"),
+            pytest.param([AMD_SMI_DISCRETE, AMD_SMI_INTEGRATED], [0, 1], 1, [28.0, 42.0], id="both-edge"),
+        ],
+    )
+    def test_get_nth_temp_amd_smi_recorded_layouts(self, mocker: MockerFixture, gpus: List[dict],
+                                                   gpu_device_ids: List[int], amd_temp: int, expected: List[float]):
+        """Positive and negative unit test for GpuFc._get_nth_temp() method with amd-smi. It contains the following
+        steps:
+        - mock smfc.GpuFc._exec_smi (MagicMock returning the layout of recorded amd-smi outputs)
+        - build a bare AMD GpuFc via make_bare_gpu_fc(config=...) for the parametrized GPUs and sensor
+        - call fc._get_nth_temp() for each GPU
+        - ASSERT: the temperatures of the selected sensor are returned, the extra sensors are ignored
+        - ASSERT: ValueError is raised if a configured GPU does not have the selected sensor
+        """
+        f = "TestGpuFc.test_get_nth_temp_amd_smi_recorded_layouts"
+        cfg = create_gpu_config(gpu_type="amd", gpu_device_ids=gpu_device_ids, amd_temp_sensor=amd_temp, polling=2,
+                                amd_smi_path="/usr/bin/amd-smi")
+        fc = make_bare_gpu_fc(config=cfg)
+        stdout = json.dumps({"gpu_data": [{"gpu": i, "temperature": t} for i, t in enumerate(gpus)]})
+        result = subprocess.CompletedProcess([], returncode=0, stdout=stdout, stderr="")
+        mocker.patch("smfc.GpuFc._exec_smi", MagicMock(return_value=result))
+        if expected is None:
+            with pytest.raises(ValueError):
+                fc._get_nth_temp(0)
+        else:
+            assert [fc._get_nth_temp(i) for i in range(len(gpu_device_ids))] == expected, f"{f}: temperatures"
 
     @pytest.mark.parametrize(
         "stdout, stderr, message",

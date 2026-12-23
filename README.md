@@ -1450,15 +1450,15 @@ amd-smi version
 amd-smi metric -t
 ```
 
-2. Check that the sensor selected by `amd_temp_sensor=` has a value in the last output, not `N/A`. The names are `HOTSPOT` (`0`-junction), `EDGE` (`1`-edge) and `MEM` (`2`-memory).
-3. If you have more than one GPU, compare the GPU indices of the last output with `gpu_device_ids=`.
+2. Check that the sensor selected by `amd_temp_sensor=` has a value in the last output, not `N/A`. The names are `HOTSPOT` (`0`-junction), `EDGE` (`1`-edge) and `MEM` (`2`-memory). Data center GPUs can have no edge sensor, and integrated GPUs can have an edge sensor only. If your GPUs need different sensors, use a separate `[GPU:0]`, `[GPU:1]` section for each.
+3. If you have more than one GPU, compare the GPU indices of the last output with `gpu_device_ids=`. If a GPU is split into partitions, each partition has its own index, but only the first one can have temperatures. Use the index of the first one.
 4. Add the full path of the command to the `[GPU]` section, and remove `rocm_smi_path=`:
 
 ```
 amd_smi_path=/usr/bin/amd-smi
 ```
 
-The packages of the AMD repository install the command to `/opt/rocm/bin/amd-smi`.
+The packages of AMD install the command to `/opt/rocm/bin/amd-smi` (ROCm 7) or `/opt/rocm/core/bin/amd-smi` (ROCm 10).
 
 5. Restart the service with `systemctl restart smfc`, and check its log.
 
