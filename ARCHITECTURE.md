@@ -1588,8 +1588,6 @@ The RPM trees on `gh-pages` follow the dist tag of each package:
 
 An RPM with any other dist tag stops the workflow before the push. `dnf` fills in `$releasever` and `$releasever_major` on the host, so each host reads the tree of its own release. A noarch Python RPM is not portable across releases: the build adds `python(abi) = 3.x` and `python3.xdist(...)` dependencies for the Python of the build target. So each target has its own RPM and its own tree. A new Fedora release needs a new `mock` target in `packages.yml` before users upgrade to it; otherwise `dnf` stops with a metadata error for the missing tree.
 
-The root of `gh-pages` also has an older Fedora tree (`packages/*.rpm` and `repodata/`), for `smfc.repo` files with the root as `baseurl`. During a transition period, two steps of `publish-rpm.yml` keep it alive: the newest Fedora RPM is also copied to `packages/`, and a new `fedora/NN/` tree gets the earlier `.fcNN` RPMs of the root. `createrepo_c` reads only `packages/*.rpm` for the root (`--pkglist`), so the root metadata never lists the RPMs of the other trees. At the end of the transition, both steps are removed, and `packages/` and the root `repodata/` are deleted.
-
 For users who need a specific historical version, the corresponding `.deb` / `.rpm` remains downloadable from the GitHub release page even after the APT repo has moved on to a newer release.
 
 ### 15.4 Signing and trust model

@@ -650,7 +650,7 @@ The DEB package enables the `smfc` service but does not start it on installation
 
 #### 9.2. RPM package installation
 > [!WARNING]
-> **Existing Fedora users: replace your `smfc.repo` file.** From v6.5.0, the RPM repository has a separate tree for each distribution. If `/etc/yum.repos.d/smfc.repo` contains `baseurl=https://petersulyok.github.io/smfc-rpm/` (without `fedora/`), it points to the old repository. The old repository has v6.5.0 as its last version, and it will be removed with the next smfc release. Then `dnf` reports an error for it. Replace the file with the current one:
+> **Existing Fedora users: check your `smfc.repo` file.** The RPM repository has a separate tree for each distribution. If `/etc/yum.repos.d/smfc.repo` contains `baseurl=https://petersulyok.github.io/smfc-rpm/` (without `fedora/`), it points to the old repository, which was removed with v6.6.0. `dnf` reports an error for it. Replace the file with the current one:
 > ```bash
 > sudo dnf config-manager addrepo --overwrite --from-repofile=https://petersulyok.github.io/smfc-rpm/smfc.repo
 > ```

@@ -109,6 +109,8 @@ fi
 * Wed Dec 23 2026 Peter Sulyok <peter@sulyok.net> - 6.6.0-1
 - Added: RPM package for Fedora 45.
 - Removed: RPM package for Fedora 43 (end of life).
+- Removed: the old tree in the root of the repository. An smfc.repo file that
+  points to it must be replaced.
 - Added: AMD GPU temperatures can be read with amd-smi (ROCm 7.0 or newer),
   selected by the new [GPU] amd_smi_path= parameter. Based on PR #132 by
   @junkman690.

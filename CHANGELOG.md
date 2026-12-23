@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 - RPM package for Fedora 43, which reached its end of life on 2026.12.02.
+- The old RPM repository without a separate tree for each distribution. If `dnf` reports an error for the `smfc` repository, replace `/etc/yum.repos.d/smfc.repo`, see README chapter 9.2.
 
 ### Changed
 - **The DEB package requires Python 3.11 or newer now.** `debian/control` sets `X-Python3-Version: >= 3.11`, so the package depends on `python3 (>= 3.11~)`. Before, it depended on any Python 3 version, so `apt` installed it on Ubuntu 22.04, Linux Mint 21 and Pop!_OS 22.04 with Python 3.10, which are not supported. On these releases, `apt` refuses the installation now and holds back the upgrade of an installed version. The PyPI and RPM packages already required the supported Python version.
