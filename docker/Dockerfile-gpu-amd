@@ -6,22 +6,24 @@ LABEL org.opencontainers.image.authors="petersulyok"
 LABEL org.opencontainers.image.desciption="Supermicro fan control for Linux (home) servers."
 LABEL org.opencontainers.image.url="https://github.com/petersulyok/smfc"
 RUN echo 'APT::Keep-Downloaded-Packages "false";' > /etc/apt/apt.conf.d/01disable-cache
-RUN apt update
-RUN apt install -y --no-install-recommends curl ca-certificates gnupg
-# Only `rocm-smi` is needed from ROCm, it is installed from the official AMD package repository.
+# `apt update` and the installation belong to one layer: a cached package list names files the mirror already replaced.
+RUN apt update && \
+    apt install -y --no-install-recommends curl ca-certificates gnupg && \
+    rm -rf /var/lib/apt/lists/*
+# Only `amd-smi` and `rocm-smi` are needed from ROCm, they are installed from the official AMD package repository.
 RUN mkdir -p /etc/apt/keyrings && \
     curl -fsSL https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor -o /etc/apt/keyrings/rocm.gpg && \
     echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/7.2.4 noble main" \
       > /etc/apt/sources.list.d/rocm.list
-RUN apt update
-RUN apt install -y --no-install-recommends rocm-smi-lib ipmitool python3 python3-pyudev smartmontools
-# `rocm-smi` is installed in /opt/rocm/bin, smfc looks for it in /usr/bin (see [GPU] rocm_smi_path=).
-RUN ln -s /opt/rocm/bin/rocm-smi /usr/bin/rocm-smi
-# python3-pip is installed, used and removed in one layer, otherwise it stays in the image.
-RUN apt install -y python3-pip && \
-    pip install --prefix=/usr --no-cache-dir smfc==${BUILD_IMAGE_VERSION%%-amd} && \
-    apt autoremove --purge -y python3-pip curl gnupg && \
+RUN apt update && \
+    apt install -y --no-install-recommends amd-smi-lib rocm-smi-lib ipmitool python3 python3-pyudev smartmontools && \
     rm -rf /var/lib/apt/lists/*
+# Both are installed in /opt/rocm/bin, smfc looks for them in /usr/bin (see [GPU] amd_smi_path= and rocm_smi_path=).
+RUN ln -s /opt/rocm/bin/amd-smi /usr/bin/amd-smi && \
+    ln -s /opt/rocm/bin/rocm-smi /usr/bin/rocm-smi
+# python3-pip must stay in the image: `amd-smi-lib` depends on it, so apt would remove `amd-smi` together with it.
+RUN pip install --prefix=/usr --no-cache-dir smfc==${BUILD_IMAGE_VERSION%%-amd} && \
+    apt autoremove --purge -y curl gnupg
 ENV ROCM_PATH=/opt/rocm
 ENV PATH="/opt/rocm/bin:${PATH}"
 ADD --chmod=755 docker/entrypoint.sh /entrypoint.sh
