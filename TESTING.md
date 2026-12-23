@@ -18,7 +18,7 @@ The test suite is built to satisfy four goals, in order:
    returned), not how it does it. Internal refactors should not require
    rewriting tests.
 2. **Run anywhere.** No real hardware, no real `ipmitool`, no real
-   `smartctl`, no real `nvidia-smi` / `rocm-smi`, no real udev. Every external
+   `smartctl`, no real `nvidia-smi` / `amd-smi` / `rocm-smi`, no real udev. Every external
    command is substituted by a generated bash script; every device tree by a
    temp directory; every system probe by a python mock. The suite runs on a
    stock laptop in roughly **20 seconds** for unit tests and **2 minutes** for
@@ -39,7 +39,7 @@ The test suite is built to satisfy four goals, in order:
 The whole suite runs from a clean checkout with no system-level installs:
 
 - Only `python3` and `bash` are required (tested on Linux and macOS). All
-  external commands — `ipmitool`, `smartctl`, `nvidia-smi`, `rocm-smi` — are
+  external commands — `ipmitool`, `smartctl`, `nvidia-smi`, `amd-smi`, `rocm-smi` — are
   substituted by generated bash scripts.
 - All development dependencies (defined in `pyproject.toml`) are installed
   with `uv`:
@@ -133,7 +133,7 @@ The four shared-infra files form the foundation that every test module reuses:
 
 - **`test_fixtures.py`** owns the `TestData` class — a temp-directory-backed
   builder that materializes fake `hwmon` trees and bash scripts emulating
-  external commands (`ipmitool`, `smartctl`, `nvidia-smi`, `rocm-smi`). The
+  external commands (`ipmitool`, `smartctl`, `nvidia-smi`, `amd-smi`, `rocm-smi`). The
   `td` fixture in `conftest.py` wraps it with deterministic teardown.
 - **`test_mocks.py`** holds the `pyudev` doubles — `MockDevice`,
   `MockContext`, `MockDevices`, `factory_mockdevice`, `MockedContextGood`,
@@ -323,7 +323,7 @@ A smoke run boots a real `Service` against fakes:
 1. **`TestData` materializes the environment**: a temp directory containing
    a hwmon tree (`coretemp.N/hwmon/temp1_input` for CPU, `disks/N:0:0:0/...`
    for HD, `nvme/N/...` for NVMe), plus bash scripts that emulate
-   `ipmitool` / `smartctl` / `nvidia-smi` / `rocm-smi` and return realistic
+   `ipmitool` / `smartctl` / `nvidia-smi` / `amd-smi` / `rocm-smi` and return realistic
    output for every command the service issues.
 2. **`smoke_runner.py` patches the device-discovery layer**:
    `pyudev.Context.__init__` is replaced with `MockedContextGood`, and each

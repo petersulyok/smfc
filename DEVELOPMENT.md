@@ -145,7 +145,7 @@ The project implemented the following GitHub workflows:
 
 3. Build and publish DEB / RPM packages (`packages.yml`). A published release triggers this action:
    * build DEB package on `debian:trixie`
-   * build one RPM package for each target (Fedora 43, Fedora 44, EL10) with `mock` on `fedora:latest`
+   * build one RPM package for each target (Fedora 44, Fedora 45, EL10) with `mock` on `fedora:latest`
    * install each RPM package in a container of its target and run `smfc -v`
    * upload all packages as CI artifacts (90-day retention) and attach them to the GitHub release as assets
    * dispatch a `package-published` event to [`smfc-deb`](https://github.com/petersulyok/smfc-deb) and [`smfc-rpm`](https://github.com/petersulyok/smfc-rpm), which then republish the packages into their signed APT and DNF repositories on GitHub Pages (see [`ARCHITECTURE.md` chapter 15](https://github.com/petersulyok/smfc/blob/main/ARCHITECTURE.md#15-release-and-distribution))
@@ -182,7 +182,7 @@ The docker images can be built locally in the project root folder:
 Notes:
 - All three dockerfiles pin an exact base image tag (`alpine:3.24.2`, `debian:13.7-slim`,
   `ubuntu:noble-20260930.1`) instead of a floating one, so a rebuild always produces the same base. The AMD image
-  also pins the ROCm APT repository version (`7.2.4`), from which only `rocm-smi-lib` is installed.
+  also pins the ROCm APT repository version (`7.2.4`), from which only `amd-smi-lib` and `rocm-smi-lib` are installed.
   Before a release, check for newer base images and bump the `FROM` lines deliberately, then update the component
   lists in [`DOCKER.md`](https://github.com/petersulyok/smfc/blob/main/docker/DOCKER.md) accordingly. The versions
   of the installed components can be listed this way:

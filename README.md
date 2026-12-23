@@ -22,7 +22,7 @@ This is a `systemd service` running on Linux that can control fans with the help
  - `ipmitool`
  - optional: `smartmontools` for SAS/SCSI disks and *standby guard* feature
  - optional: `nvidia-smi` for Nvidia GPUs
- - optional: `rocm-smi` for AMD GPUs
+ - optional: `amd-smi` (ROCm 7.0 or newer) or `rocm-smi` (deprecated) for AMD GPUs
  - optional: `npu-smi` for Ascend NPUs
 
 
@@ -57,7 +57,7 @@ Key features:
  - Configurable tolerance for transient temperature read errors, so a sensor hiccup does not stop the service
  - Standby guard feature for SATA hard disk arrays organized in RAID
  - Support for SATA, SAS/SCSI, and NVMe disks with automatic HWMON/smartctl fallback
- - Nvidia or AMD GPU temperature monitoring via `nvidia-smi` or `rocm-smi`
+ - Nvidia or AMD GPU temperature monitoring via `nvidia-smi`, `amd-smi` or `rocm-smi`
  - Ascend NPU temperature monitoring via `npu-smi`
  - Generic PCI device temperature monitoring via HWMON, with the cards named by slot address, model ID or driver
  - Platform abstraction for different Supermicro motherboard generations (X9, X10-X13/H10-H13, X14) and edge cases (X10QBi)
@@ -167,11 +167,11 @@ The CONST fan controller reads no temperature, so it uses `enabled=`, `ipmi_zone
 | | |
 |---|---|
 | **Target devices** | Nvidia and AMD GPUs. |
-| **Temperature source** | The `nvidia-smi` or the `rocm-smi` command. No kernel module and no udev lookup are involved. |
+| **Temperature source** | The `nvidia-smi` command for Nvidia cards. The `amd-smi` command (ROCm 7.0 or newer) or the deprecated `rocm-smi` command for AMD cards. No kernel module and no udev lookup are involved. |
 | **Device identification** | `gpu_type=` (`nvidia` or `amd`) and `gpu_device_ids=` -- the indices of the cards |
-| **Other parameters** | `nvidia_smi_path=`, `rocm_smi_path=`, `amd_temp_sensor=` (`0`-junction, `1`-edge, `2`-memory) |
+| **Other parameters** | `nvidia_smi_path=`, `amd_smi_path=`, `rocm_smi_path=` (deprecated), `amd_temp_sensor=` (`0`-junction, `1`-edge, `2`-memory) |
 | **Docker** | The standard image does **not** support it. Use the `-nvidia` or the `-amd` image variant, which needs the NVIDIA Container Toolkit or the `amdgpu` driver on the host. See [DOCKER.md](https://github.com/petersulyok/smfc/blob/main/docker/DOCKER.md). |
-| **Need to know** | • The matching command must be installed. `smfc` checks it at startup.<br>• A call of the SMI command stops after 15 seconds and counts as a read error. With Nvidia GPUs, enable the persistence daemon (`systemctl enable --now nvidia-persistenced`), otherwise the driver starts at every `nvidia-smi` call, which can be slow.<br>• One SMI call per polling window covers **every** index of the section, not one call per card. So a failed call affects all GPUs of the section at once, and their `error_tolerance` budgets advance in lockstep.<br>• `amd_temp_sensor=` applies to AMD cards only. Nvidia cards report one temperature. |
+| **Need to know** | • The matching command must be installed. `smfc` checks it at startup.<br>• A call of the SMI command stops after 15 seconds and counts as a read error. With Nvidia GPUs, enable the persistence daemon (`systemctl enable --now nvidia-persistenced`), otherwise the driver starts at every `nvidia-smi` call, which can be slow.<br>• One SMI call per polling window covers **every** index of the section, not one call per card. So a failed call affects all GPUs of the section at once, and their `error_tolerance` budgets advance in lockstep.<br>• `amd_temp_sensor=` applies to AMD cards only. Nvidia cards report one temperature. If a card does not have the selected sensor (`amd-smi` shows `N/A`), select another one.<br>• AMD replaced `rocm-smi` with `amd-smi`. If `amd_smi_path=` is specified, `smfc` uses `amd-smi`, otherwise it uses `rocm-smi` and logs a deprecation warning. If you change to `amd-smi` and have more than one GPU, compare the GPU indices of `amd-smi metric -t` with `gpu_device_ids=`. |
 
 ##### 1.2.5 NPU fan controller
 
@@ -685,7 +685,7 @@ sudo rm -f /etc/yum.repos.d/smfc.repo     # a)
 sudo rm -f /etc/yum.repos.d/smfc-el.repo  # b)
 ```
 
-Compatible with the supported Fedora releases (currently Fedora 43 and 44) and Enterprise Linux 10. See the [smfc-rpm README](https://github.com/petersulyok/smfc-rpm) for more details. openSUSE is not supported by the RPM packages; use the Docker image (see [chapter 9.4.](https://github.com/petersulyok/smfc/blob/main/README.md#94-docker-installation)) or the manual installation (see [chapter 9.5.](https://github.com/petersulyok/smfc/blob/main/README.md#95-manual-installation-and-uninstallation)). The package installs the same files as the manual installation. Configuration files are preserved on upgrade. See [PACKAGES.md](https://github.com/petersulyok/smfc/blob/main/PACKAGES.md) for build-from-source instructions.
+Compatible with the supported Fedora releases (currently Fedora 44 and 45) and Enterprise Linux 10. See the [smfc-rpm README](https://github.com/petersulyok/smfc-rpm) for more details. openSUSE is not supported by the RPM packages; use the Docker image (see [chapter 9.4.](https://github.com/petersulyok/smfc/blob/main/README.md#94-docker-installation)) or the manual installation (see [chapter 9.5.](https://github.com/petersulyok/smfc/blob/main/README.md#95-manual-installation-and-uninstallation)). The package installs the same files as the manual installation. Configuration files are preserved on upgrade. See [PACKAGES.md](https://github.com/petersulyok/smfc/blob/main/PACKAGES.md) for build-from-source instructions.
 The RPM package enables the `smfc` service but does not start it on installation. First review your configuration (see [chapter 10.](https://github.com/petersulyok/smfc/blob/main/README.md#10-configuration)), then start the service manually (see [chapter 11.](https://github.com/petersulyok/smfc/blob/main/README.md#11-how-to-run-smfc)); from then on it starts automatically on every boot. On upgrade the service is restarted if it was running, and left stopped if you had stopped it.
 
 #### 9.3. Arch Linux (AUR) package installation
@@ -1480,6 +1480,7 @@ Further readings:
  - [ipmitool](https://github.com/ipmitool/ipmitool) — CLI for managing IPMI-enabled devices
  - [smartmontools](https://www.smartmontools.org/) — S.M.A.R.T. monitoring tools for hard disks (`smartctl`)
  - [nvidia-smi](https://developer.nvidia.com/system-management-interface) — NVIDIA System Management Interface for GPU monitoring
+ - [amd-smi](https://rocm.docs.amd.com/projects/amdsmi/en/latest/) — AMD System Management Interface for GPU monitoring
  - [rocm-smi](https://github.com/ROCm/rocm_smi_lib) — AMD ROCm System Management Interface for GPU monitoring
  - [npu-smi](https://support.huawei.com/enterprise/en/doc/EDOC1100079295/c8f5b2f7/introduction-to-the-npu-smi-command-for-version-1011-1015) — Introduction to the npu-smi command
  - [hwmon subsystem](https://www.kernel.org/doc/html/latest/hwmon/index.html) — hardware monitoring framework used for temperature readings

@@ -18,7 +18,7 @@ use* it (which is what `README.md` covers).
 1. parses an INI configuration file,
 2. talks to the BMC through `ipmitool` (locally or remote via LAN),
 3. periodically reads temperatures from kernel HWMON files / `smartctl` /
-   `nvidia-smi` / `rocm-smi`,
+   `nvidia-smi` / `amd-smi` / `rocm-smi`,
 4. computes a fan duty-cycle (0..100%) using a user-defined piecewise-linear
    control function, and
 5. writes the duty-cycle back to each configured IPMI zone via vendor-specific
@@ -33,7 +33,7 @@ flowchart LR
     subgraph smfc[smfc service]
         Config --> Service
         Service --> FC[FanControllers]
-        FC -- reads --> Sensors[HWMON / smartctl<br/>nvidia-smi / rocm-smi]
+        FC -- reads --> Sensors[HWMON / smartctl<br/>nvidia-smi / amd-smi / rocm-smi]
         FC --> Ipmi
         Service -.-> Log
         FC -.-> Log
@@ -476,7 +476,7 @@ stays far below it.
 |---|---|---|---|
 | `ipmitool` | `ipmi.IPMITOOL_TIMEOUT` | 10 s | remote LAN session setup, slow `ipmitool sdr`: 5–10 s |
 | `smartctl` | `hdfc.SMARTCTL_TIMEOUT` | 30 s | `smartctl -a` that starts a disk from standby: 10–20 s |
-| `nvidia-smi`, `rocm-smi` | `gpufc.SMI_TIMEOUT` | 15 s | `nvidia-smi` without persistence mode (driver start): a few s |
+| `nvidia-smi`, `amd-smi`, `rocm-smi` | `gpufc.SMI_TIMEOUT` | 15 s | `nvidia-smi` without persistence mode (driver start): a few s |
 | `npu-smi` | `npufc.NPU_SMI_TIMEOUT` | 15 s | under 1 s |
 
 Without a timeout, one blocked call parks the whole control loop: the loop has
@@ -695,7 +695,7 @@ Each subclass only builds `self.hwmon_path[]` and (optionally) overrides
 | `CpuFc`  | `coretemp` (Intel) or `k10temp` (AMD) via udev → HWMON        | Multi-CPU systems: one entry per package               |
 | `HdFc`   | Per-disk HWMON (`drivetemp`); empty path → `smartctl -a`      | Validates against NVMe device names; runs Standby Guard |
 | `NvmeFc` | Per-device HWMON (NVMe driver)                                | Empty hwmon path is treated as a hard error            |
-| `GpuFc`  | `nvidia-smi --query-gpu=temperature.gpu` or `rocm-smi -t`     | Caches result for `polling` seconds across N indices    |
+| `GpuFc`  | `nvidia-smi --query-gpu=temperature.gpu` or `amd-smi metric -t` / `rocm-smi -t` | Caches result for `polling` seconds across N indices    |
 | `NpuFc`  | `npu-smi info -t temp -i <id>`, one call per card             | Hottest chip of each card; same per-`polling` caching   |
 | `PciFc`  | Per-HWMON-device file of a PCI card, via udev                 | One entry per HWMON device, not per card; `temp_sensor=` selects the sensor index |
 
@@ -1480,7 +1480,7 @@ synchronization with the BMC and is not thread-safe.
 
 ### 14.2 GPU SMI calls are batched across indices
 
-`GpuFc._get_nth_temp(i)` runs `nvidia-smi`/`rocm-smi` once per `polling`
+`GpuFc._get_nth_temp(i)` runs `nvidia-smi`/`amd-smi`/`rocm-smi` once per `polling`
 interval and caches the *full* per-GPU temperature list. The `i` argument
 just indexes into that cache. This is why GPU polling is per-controller,
 not per-device — and why the SMI tool is invoked only once even when
@@ -1543,8 +1543,8 @@ flowchart LR
     REL([release: published<br/>vX.Y.Z]) --> PKG[packages.yml]
     subgraph smfc[petersulyok/smfc]
         PKG --> BD[build-deb]
-        PKG --> BR[build-rpm<br/>fc43 / fc44 / el10]
-        BR --> TR[test-rpm<br/>fc43 / fc44 / el10]
+        PKG --> BR[build-rpm<br/>fc44 / fc45 / el10]
+        BR --> TR[test-rpm<br/>fc44 / fc45 / el10]
         BD --> PUB[publish job]
         TR --> PUB
         PUB -- attach assets --> REL

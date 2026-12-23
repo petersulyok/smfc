@@ -83,7 +83,7 @@ mock -r alma+epel-10-x86_64 --resultdir=out --rebuild ~/rpmbuild/SRPMS/smfc-*.sr
 ```
 
 The source tarball must be in `~/rpmbuild/SOURCES/` first (see above). The targets of the release workflow are
-`fedora-43-x86_64`, `fedora-44-x86_64` and `alma+epel-10-x86_64`. The `.rpm` file will be created in `out/`.
+`fedora-44-x86_64`, `fedora-45-x86_64` and `alma+epel-10-x86_64`. The `.rpm` file will be created in `out/`.
 
 ### Important notes
 
@@ -106,7 +106,7 @@ The source tarball must be in `~/rpmbuild/SOURCES/` first (see above). The targe
 
 | Distribution  | Version | Package          |
 |---------------|---------|------------------|
-| Fedora        | 43, 44  | `.fc43`, `.fc44` |
+| Fedora        | 44, 45  | `.fc44`, `.fc45` |
 | RHEL          | 10      | `.el10`          |
 | AlmaLinux     | 10      | `.el10`          |
 | Rocky Linux   | 10      | `.el10`          |

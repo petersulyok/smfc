@@ -45,8 +45,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: fedora-43-x86_64, dist: fc43 }
           - { target: fedora-44-x86_64, dist: fc44 }
+          - { target: fedora-45-x86_64, dist: fc45 }
           - { target: alma+epel-10-x86_64, dist: el10 }
 
     steps:
@@ -78,8 +78,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: "fedora:43", dist: fc43 }
           - { image: "fedora:44", dist: fc44 }
+          - { image: "fedora:45", dist: fc45 }
           - { image: "almalinux:10", dist: el10 }
 
     steps:
