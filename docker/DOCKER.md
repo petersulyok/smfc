@@ -8,9 +8,9 @@ There are three images created for `smfc`:
 
 | Image type          | Tags                            | Base image                      | Pros                                          | Cons                                                         |
 |---------------------|---------------------------------|---------------------------------|-----------------------------------------------|--------------------------------------------------------------|
-| Standard            | `6.5.0` / `latest`              | Alpine Linux 3.24.2             | Small image size                              | GPU/NPU fan controllers not supported                        |
-| NVIDIA GPU-enabled  | `6.5.0-nvidia`/ `latest-nvidia` | Debian 13.7 (slim)              | GPU fan controller supported via `nvidia-smi` | Larger image size; requires NVIDIA Container Toolkit on host |
-| AMD GPU-enabled     | `6.5.0-amd` / `latest-amd`      | Ubuntu 24.04.5 (rocm-smi 7.8.0) | GPU fan controller supported via `rocm-smi`   | Larger image size; requires `amdgpu` kernel driver on host   |
+| Standard            | `6.6.0` / `latest`              | Alpine Linux 3.24.2             | Small image size                              | GPU/NPU fan controllers not supported                        |
+| NVIDIA GPU-enabled  | `6.6.0-nvidia`/ `latest-nvidia` | Debian 13.7 (slim)              | GPU fan controller supported via `nvidia-smi` | Larger image size; requires NVIDIA Container Toolkit on host |
+| AMD GPU-enabled     | `6.6.0-amd` / `latest-amd`      | Ubuntu 24.04.5 (ROCm 7.2.4)     | GPU fan controller supported via `amd-smi`    | Larger image size; requires `amdgpu` kernel driver on host   |
 
 > Docker image tags changed for GPU-enabled images with the newly implemented AMD GPU support in `smfc v5.4.0`!
 
@@ -169,17 +169,18 @@ This image contains the following components:
 - `Python` 3.12.3
 - `ipmitool` 1.8.19
 - `smartmontools` 7.4
-- `rocm-smi` 7.8.0 (`rocm-smi-lib` package from the `7.2.4` repository of the official AMD package repository)
+- `amd-smi` 26.2.2 (`amd-smi-lib` package from the `7.2.4` repository of the official AMD package repository)
+- `rocm-smi` 7.8.0 (`rocm-smi-lib` package from the same repository), deprecated
 
-> Note: from `smfc v6.0.1` this image is built on the standard `Ubuntu` base image, and only the `rocm-smi-lib`
-> package is installed from the [AMD package repository](https://repo.radeon.com/rocm/apt/) instead of using the
+> Note: from `smfc v6.0.1` this image is built on the standard `Ubuntu` base image, and only the SMI
+> packages are installed from the [AMD package repository](https://repo.radeon.com/rocm/apt/) instead of using the
 > `rocm/dev-ubuntu` base image (which contains the complete ROCm SDK). This reduces the image size from 4 GB to
-> 210 MB. The `rocm-smi` command is installed in `/opt/rocm/bin`, but it is also linked to `/usr/bin/rocm-smi`,
-> which is the default value of the `[GPU] rocm_smi_path=` configuration parameter, so no extra configuration is
-> needed.
+> about 200 MB. Both commands are installed in `/opt/rocm/bin`, and they are also linked to `/usr/bin`. Use the
+> `[GPU] amd_smi_path=/usr/bin/amd-smi` configuration parameter for `amd-smi`. A configuration without this parameter
+> uses `/usr/bin/rocm-smi`.
 
 ## How to enable AMD GPU in the docker image?
-`rocm-smi` is installed **inside the Docker image** — it does not need to be installed on the host.
+`amd-smi` and `rocm-smi` are installed **inside the Docker image** — they do not need to be installed on the host.
 The host only needs the `amdgpu` kernel driver loaded, which exposes `/dev/kfd` and `/dev/dri`. This driver has been part of the Linux kernel since 4.5, so it is already present on most modern systems. You can verify it is loaded with:
 
 ```shell
@@ -297,6 +298,7 @@ Notes:
 
 # Versions
 See [CHANGELOG.md](https://github.com/petersulyok/smfc/blob/main/CHANGELOG.md) for more details:
+  - **6.6.0** (2026.12.23): Updated to smfc 6.6.0 (Alpine 3.24.2/Debian 13.7 slim/Ubuntu 24.04.5 with amd-smi 26.2.2 and rocm-smi 7.8.0)
   - **6.5.0** (2026.10.19): Updated to smfc 6.5.0 (Alpine 3.24.2/Debian 13.7 slim/Ubuntu 24.04.5 with rocm-smi 7.8.0)
   - **6.4.3** (2026.10.17): Updated to smfc 6.4.3 (Alpine 3.24.2/Debian 13.7 slim/Ubuntu 24.04.5 with rocm-smi 7.8.0)
   - **6.4.2** (2026.09.07): Updated to smfc 6.4.2 (Alpine 3.24.1/Debian 13.6 slim/Ubuntu 24.04.4 with rocm-smi 7.8.0)

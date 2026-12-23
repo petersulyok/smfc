@@ -1,5 +1,5 @@
 Name:           smfc
-Version:        6.5.0
+Version:        6.6.0
 Release:        1%{?dist}
 Summary:        Supermicro Fan Control for Linux
 License:        GPL-3.0-only
@@ -106,6 +106,24 @@ fi
 %{_docdir}/%{name}/examples/
 
 %changelog
+* Wed Dec 23 2026 Peter Sulyok <peter@sulyok.net> - 6.6.0-1
+- Added: RPM package for Fedora 45.
+- Removed: RPM package for Fedora 43 (end of life).
+- Added: AMD GPU temperatures can be read with amd-smi (ROCm 7.0 or newer),
+  selected by the new [GPU] amd_smi_path= parameter. Based on PR #132 by
+  @junkman690.
+- Deprecated: rocm_smi_path= and rocm-smi. They still work, but smfc logs a
+  warning at start.
+- Changed: ipmitool_timeout= and npu_smi_timeout= are no longer configuration
+  parameters. The timeouts are fixed: 10 and 15 seconds. The old keys are
+  ignored.
+- Fixed: a failed fan level write is retried on every poll until it completes
+  (issue #126).
+- Fixed: with smoothing= above 1, the fan level reaches the level of a stable
+  temperature (issue #126).
+- Fixed: smartctl, nvidia-smi and rocm-smi run with a timeout, so a blocked
+  command cannot stop the fan control of all zones (issue #129).
+
 * Mon Oct 19 2026 Peter Sulyok <peter@sulyok.net> - 6.5.0-1
 - Added: RPM package for Enterprise Linux 10 (RHEL, AlmaLinux, Rocky Linux,
   CentOS Stream, Oracle Linux, with EPEL), in the el10/ tree of the

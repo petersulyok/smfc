@@ -5,13 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [6.6.0] - 2026.12.23
+
+### Added
+- **AMD GPU temperatures can be read with `amd-smi`** (ROCm 7.0 or newer), the replacement of the deprecated `rocm-smi`. The new `[GPU] amd_smi_path=` parameter selects it, and it has priority over `rocm_smi_path=`. If you have more than one GPU, compare the GPU indices of `amd-smi metric -t` with `gpu_device_ids=` when you change. Based on [PR #132](https://github.com/petersulyok/smfc/pull/132) by @junkman690.
+- RPM package for Fedora 45.
+- AMD Docker image: `amd-smi` is installed beside `rocm-smi`.
+
+### Deprecated
+- **`rocm_smi_path=` and `rocm-smi`.** They still work: a configuration without `amd_smi_path=` uses `rocm-smi`, and `smfc` logs a warning at start.
+
+### Removed
+- RPM package for Fedora 43, which reached its end of life on 2026.12.02.
 
 ### Changed
 - **The DEB package requires Python 3.11 or newer now.** `debian/control` sets `X-Python3-Version: >= 3.11`, so the package depends on `python3 (>= 3.11~)`. Before, it depended on any Python 3 version, so `apt` installed it on Ubuntu 22.04, Linux Mint 21 and Pop!_OS 22.04 with Python 3.10, which are not supported. On these releases, `apt` refuses the installation now and holds back the upgrade of an installed version. The PyPI and RPM packages already required the supported Python version.
 - **`ipmitool_timeout=` and `npu_smi_timeout=` are no longer configuration parameters.** The timeout of each external command is a fixed internal value now: `ipmitool` 10 seconds, `npu-smi` 15 seconds (the earlier defaults). A timeout is a safety limit against a command that never ends, and a healthy call stays far below it, so a parameter gave no benefit. A configuration file that still contains these keys loads without an error, and the keys are ignored. `ipmitool_timeout=0` (wait indefinitely) is no longer possible.
 
 ### Fixed
+- With `rocm-smi`, an output that is not valid JSON left the earlier temperatures of the other GPUs in the section in use without an error. All GPUs of the section get a read error now.
+- A rebuild of a GPU Docker image could fail with `404 Not Found`, because the package list came from an old cached layer. The package list and the installation are in one layer now.
 - **`bin/install.sh` stopped before the end when `/usr/local/share/man/man1` did not exist**, e.g. on openSUSE Leap 16 and Tumbleweed, with exit code 23 from `curl`. The script created `/usr/share/man/man1`, but it saves the man pages to `/usr/local/share/man/man1`. `smfc`, the configuration files and the systemd unit were already installed, but the man pages, the `mandb` update and the disk names in `hd_names=` and `nvme_names=` were missing. The script creates `/usr/local/share/man/man1` now.
 - **A failed fan level write was not retried, so the fans could stay at the old level while the temperature was rising.** `FanController.run()` stores the new temperature and the new level before it writes the level to the BMC. If the write failed (e.g. a rejected command or an `ipmitool_timeout` expiry), the next poll found no change in the level and no change in the temperature above `sensitivity=`, so it did not write again until the temperature moved to another level. A controller remembers a fan level write that did not complete now, and it writes the level on every poll until the write completes. A shared IPMI zone forgets its cached level after a failed write, so its level is written again in the next loop, also if the BMC applied the level but its reply was lost. Reported in [issue #126](https://github.com/petersulyok/smfc/issues/126).
 - **With `smoothing=` above 1, the fan level could stay one step below the level of a stable temperature.** The smoothed temperature reaches a new stable value in small steps, and `sensitivity=` blocked the last step when it was smaller than the sensitivity. E.g. with `control_function=30-40,33-50,35-65,36-80,38-100`, `steps=7`, `smoothing=3` and `sensitivity=1.0`, a temperature rising from 36 C to 38 C left the fans at 90% and not at 100%. The sensitivity check is skipped now when the smoothing window is full, all its samples differ by less than the sensitivity and all its samples give the same fan level, so the level follows the stable temperature. A single spike, a noisy sensor or a reading that jitters around a step limit does not give such a window, so the sensitivity and the spike protection work as before. There is no change with `smoothing=1`. Reported in [issue #126](https://github.com/petersulyok/smfc/issues/126).
