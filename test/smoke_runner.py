@@ -46,6 +46,7 @@ SCENARIOS = {
     "const_level":       Scenario(1, 0, 0, 0, "const_level.conf"),
     "gpu_8_nvidia":      Scenario(1, 0, 8, 0, "gpu_8_nvidia.conf"),
     "gpu_8_amd":         Scenario(1, 0, 8, 0, "gpu_8_amd.conf"),
+    "gpu_8_amd_smi":     Scenario(1, 0, 8, 0, "gpu_8_amd_smi.conf"),
     "npu_2":             Scenario(1, 0, 0, 0, "npu_2.conf", npu=2),
     "pci_2":             Scenario(1, 0, 0, 0, "pci_2.conf", pci=2),
     "shared_zones":      Scenario(1, 0, 0, 2, "shared_zones.conf"),
@@ -171,7 +172,10 @@ def _make_gpufc_init(nvidia_cmd: str, rocm_cmd: str, gpu_count: int):
             if self.config.gpu_type == "nvidia":
                 self.log.msg(Log.LOG_CONFIG, f"   nvidia_smi_path = {self.config.nvidia_smi_path}")
             else:
-                self.log.msg(Log.LOG_CONFIG, f"   rocm_smi_path = {self.config.rocm_smi_path}")
+                if self.config.amd_smi_path:
+                    self.log.msg(Log.LOG_CONFIG, f"   amd_smi_path = {self.config.amd_smi_path}")
+                else:
+                    self.log.msg(Log.LOG_CONFIG, f"   rocm_smi_path = {self.config.rocm_smi_path}")
                 self.log.msg(Log.LOG_CONFIG, f"   amd_temp_sensor = {self.config.amd_temp_sensor}")
     return _init
 
@@ -319,6 +323,9 @@ class TestSmoke:
             cmd_rocm = my_td.create_rocm_smi_command(scenario.gpu, min_temp=gpu_min, max_temp=gpu_max)
             if gpu_type == "nvidia":
                 my_config[Config.CS_GPU][Config.CV_GPU_NVIDIA_SMI_PATH] = cmd_nvidia
+            elif Config.CV_GPU_AMD_SMI_PATH in my_config[Config.CS_GPU]:
+                cmd_amd = my_td.create_amd_smi_command(scenario.gpu, min_temp=gpu_min, max_temp=gpu_max)
+                my_config[Config.CS_GPU][Config.CV_GPU_AMD_SMI_PATH] = cmd_amd
             else:
                 my_config[Config.CS_GPU][Config.CV_GPU_ROCM_SMI_PATH] = cmd_rocm
         if scenario.npu:

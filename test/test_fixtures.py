@@ -526,15 +526,41 @@ echo "        Chip Name                      : MCU"
 """
         return self.create_command_file(file_content)
 
-    def create_amd_smi_command(self, temp_list: List[float]) -> str:
-        """Creates a shell script emulating `amd-smi metric -t --json` (ROCm 7.0 or newer) with fixed temperatures.
-        The script fails if it is called with other arguments."""
-        gpu_data = []
-        for i, v in enumerate(temp_list):
-            sensors = {"edge": v - 2, "hotspot": v, "mem": v - 5}
-            gpu_data.append({"gpu": i, "temperature": {k: {"value": t, "unit": "C"} for k, t in sensors.items()}})
-        file_content = '[ "$*" = "metric -t --json" ] || exit 1\ncat << EOF\n'
-        file_content += json.dumps({"gpu_data": gpu_data}) + "\nEOF\n"
+    def create_amd_smi_command(self, count: int, temp_list: List[float] = None, min_temp: float = 35.0,
+                               max_temp: float = 75.0) -> str:
+        """Creates a shell script emulating `amd-smi metric -t --json` (ROCm 7.0 or newer) with fixed temperatures
+        or with gradual temperature changes. The script fails if it is called with other arguments."""
+        def gpu_json(gpu: int, edge: str, hotspot: str, mem: str) -> str:
+            sensors = {"edge": edge, "hotspot": hotspot, "mem": mem}
+            values = ", ".join(f'"{k}": {{"value": {v}, "unit": "C"}}' for k, v in sensors.items())
+            return f'{{"gpu": {gpu}, "temperature": {{{values}}}}}'
+
+        file_content = '[ "$*" = "metric -t --json" ] || exit 1\n'
+        if temp_list:
+            gpus = ", ".join(gpu_json(i, str(v - 2), str(v), str(v - 5)) for i, v in enumerate(temp_list[:count]))
+            file_content += f"echo '{{\"gpu_data\": [{gpus}]}}'\n"
+        else:
+            min_t = int(min_temp)
+            max_t = int(max_temp)
+            mid_t = (min_t + max_t) // 2
+            gpus = ", ".join(gpu_json(i, "%d", "%d", "%d") for i in range(count))
+            file_content += f"""STATE_FILE="${{0}}.state"
+if [ ! -f "$STATE_FILE" ]; then
+    for i in $(seq 0 {count - 1}); do echo {mid_t}; done > "$STATE_FILE"
+fi
+temps=($(cat "$STATE_FILE"))
+args=""
+for i in $(seq 0 {count - 1}); do
+    delta=$((RANDOM % 7 - 3))
+    new_t=$((temps[i] + delta))
+    [ $new_t -lt {min_t} ] && new_t={min_t}
+    [ $new_t -gt {max_t} ] && new_t={max_t}
+    temps[i]=$new_t
+    args="$args $((new_t - 2)) $new_t $((new_t - 5))"
+done
+printf '%s\\n' "${{temps[@]}}" > "$STATE_FILE"
+printf '{{"gpu_data": [{gpus}]}}\\n' $args
+"""
         return self.create_command_file(file_content)
 
     def create_rocm_smi_command(self, count: int, temp_list: List[float] = None, min_temp: float = 35.0,

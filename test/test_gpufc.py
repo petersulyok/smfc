@@ -202,7 +202,7 @@ class TestGpuFc:
             cfg = create_gpu_config(gpu_type=gpu_type, gpu_device_ids=list(range(count)), polling=2,
                                     amd_temp_sensor=amd_temp, nvidia_smi_path=smi_cmd)
         elif gpu_type == "amd-smi":
-            smi_cmd = td.create_amd_smi_command(temperatures)
+            smi_cmd = td.create_amd_smi_command(count, temperatures)
             cfg = create_gpu_config(gpu_type="amd", gpu_device_ids=list(range(count)), polling=2,
                                     amd_temp_sensor=amd_temp, amd_smi_path=smi_cmd)
         else:

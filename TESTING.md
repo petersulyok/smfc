@@ -284,7 +284,7 @@ To run **every** scenario in turn with automated pass/fail assertions per
 scenario, use the non-interactive driver:
 
 ```commandline
-./test/automatic_smoke_runner/run_all.sh           # all 26 scenarios (~2 min)
+./test/automatic_smoke_runner/run_all.sh           # all 27 scenarios (~2 min)
 ./test/automatic_smoke_runner/run_all.sh --only platform_x9
 ./test/automatic_smoke_runner/run_all.sh --quiet   # PASS/FAIL only, no log tails
 ```
@@ -306,7 +306,7 @@ for the full flag list and what each scenario's checks look for.
 test/
 ├── smoke_runner.py          ← end-to-end smoke harness (one scenario per run)
 ├── run_smoke.sh             ← interactive smoke-test entry point (Ctrl-C to stop)
-├── scenarios/               ← 25 .conf files driving 26 smoke scenarios
+├── scenarios/               ← 26 .conf files driving 27 smoke scenarios
 └── automatic_smoke_runner/  ← non-interactive driver that exercises every scenario
 ```
 
@@ -386,8 +386,8 @@ The scenario matrix is designed to exercise every meaningful combination of
 controllers, platforms, and configuration modes:
 
 - **Per-controller sanity**: `cpu_1` / `cpu_2` / `cpu_4`, `hd_1` / `hd_2` /
-  `hd_4` / `hd_8`, `nvme_4`, `const_level`, `gpu_8_nvidia` / `gpu_8_amd`,
-  `npu_2`, `pci_2` —
+  `hd_4` / `hd_8`, `nvme_4`, `const_level`, `gpu_8_nvidia` / `gpu_8_amd` /
+  `gpu_8_amd_smi`, `npu_2`, `pci_2` —
   scaling each controller type from 1 to 8 instances.
 - **Cross-controller integration**: `cpu_4` (CPU + HD + GPU), `nvme_4` (CPU +
   NVMe), `hd_4` (HD + GPU). These prove the wiring between distinct
@@ -429,6 +429,7 @@ The full table — what each scenario contains:
 | `const_level`        | `const_level.conf`         | 1 x CPU                     | disabled                    | disabled  | disabled      | disabled   | disabled      | enabled    | enabled       |
 | `gpu_8_nvidia`       | `gpu_8_nvidia.conf`        | 1 x CPU                     | disabled                    | disabled  | 8 Nvidia GPUs | disabled   | disabled      | enabled    | disabled      |
 | `gpu_8_amd`          | `gpu_8_amd.conf`           | 1 x CPU                     | disabled                    | disabled  | 8 AMD GPUs    | disabled   | disabled      | enabled    | disabled      |
+| `gpu_8_amd_smi`      | `gpu_8_amd_smi.conf`       | 1 x CPU                     | disabled                    | disabled  | 8 AMD GPUs    | disabled   | disabled      | enabled    | disabled      |
 | `npu_2`              | `npu_2.conf`               | 1 x CPU                     | disabled                    | disabled  | disabled      | 2 x NPUs   | disabled      | disabled   | disabled      |
 | `pci_2`              | `pci_2.conf`               | 1 x CPU                     | disabled                    | disabled  | disabled      | disabled   | 2 x PCI cards | disabled   | disabled      |
 | `nvme_4`             | `nvme_4.conf`              | 2 x CPU                     | disabled                    | 4 x NVME  | disabled      | disabled   | disabled      | enabled    | disabled      |
@@ -457,8 +458,8 @@ Notes:
 - `shared_zones_cpu_split` tests the multi-curve CPU feature combined with
   shared-zone arbitration: `CPU:0` controls zone 0, while `CPU:1` and `HD`
   share zone 1.
-- `gpu_8_nvidia` and `gpu_8_amd` test the GPU fan controller with Nvidia and
-  AMD GPUs respectively.
+- `gpu_8_nvidia` tests the GPU fan controller with Nvidia GPUs. `gpu_8_amd` and
+  `gpu_8_amd_smi` test it with AMD GPUs, through `rocm-smi` and `amd-smi`.
 - `npu_2` tests the NPU fan controller with two Ascend cards in IPMI zone 1
   (`temp_calc=maximum`), alongside a CPU controller in zone 0. The fake
   `npu-smi` is called once per card with `-i <id>` and reports two chips per

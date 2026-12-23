@@ -53,6 +53,7 @@ SCENARIOS = {
     "const_level":         Scenario(1, 0, 0, 0, "const_level.conf"),
     "gpu_8_nvidia":        Scenario(1, 0, 8, 0, "gpu_8_nvidia.conf"),
     "gpu_8_amd":           Scenario(1, 0, 8, 0, "gpu_8_amd.conf"),
+    "gpu_8_amd_smi":       Scenario(1, 0, 8, 0, "gpu_8_amd_smi.conf"),
     "npu_2":               Scenario(1, 0, 0, 0, "npu_2.conf", npu=2),
     "pci_2":               Scenario(1, 0, 0, 0, "pci_2.conf", pci=2),
     "shared_zones":        Scenario(1, 0, 0, 2, "shared_zones.conf"),
@@ -261,6 +262,17 @@ def check(name: str, scn: Scenario, duration: int) -> tuple:
     elif name == "platform_x10qbi":
         if "platform_name = X10QBi" not in log:               problems.append("x10qbi-not-active")
         if "0x30 0x91 0x5c" not in log:                       problems.append("x10qbi-set-bytes-missing")
+
+    # ----- AMD GPUs: the configured SMI command must be used, only rocm-smi is reported as deprecated -----
+    if name in ("gpu_8_amd", "gpu_8_amd_smi"):
+        if ("amd_smi_path = " in log) != (name == "gpu_8_amd_smi"):
+            problems.append("wrong-smi-command")
+        if ("rocm-smi is deprecated" in log) != (name == "gpu_8_amd"):
+            problems.append("wrong-deprecation-warning")
+        if "temperature read failed" in log:
+            problems.append("gpu-read-failed")
+        if not re.search(r"IPMI zone \[[\d, ]+\]: new level = \d+% \(GPU=", log):
+            problems.append("no-gpu-fan-level")
 
     # ----- enforce_fan_mode=0: service is DESIGNED to exit on first BMC drift -----
     # The IPMI emulator returns mode 2, 4, or "3 -> 1" with roughly equal weight, so drift is
