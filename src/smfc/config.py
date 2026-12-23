@@ -112,7 +112,8 @@ class GpuConfig:
     gpu_type: str               # GPU type: 'nvidia' or 'amd'
     gpu_device_ids: List[int]   # GPU device IDs (indexes)
     nvidia_smi_path: str        # Path for 'nvidia-smi' command
-    rocm_smi_path: str          # Path for 'rocm-smi' command
+    rocm_smi_path: str          # Path for 'rocm-smi' command (deprecated)
+    amd_smi_path: str           # Path for 'amd-smi' command, empty = `rocm-smi` is used
     amd_temp_sensor: int        # AMD temperature sensor (0-junction, 1-edge, 2-memory)
     control_function: List[Tuple[int, int]] = field(default_factory=list)  # (T,L) breakpoints, empty = legacy
 
@@ -230,7 +231,8 @@ class Config:
     CV_GPU_TYPE: str = "gpu_type"                   # GPU type: 'nvidia' or 'amd'
     CV_GPU_IDS: str = "gpu_device_ids"              # GPU device IDs (indexes)
     CV_GPU_NVIDIA_SMI_PATH: str = "nvidia_smi_path" # Path to nvidia-smi command
-    CV_GPU_ROCM_SMI_PATH: str = "rocm_smi_path"     # Path to rocm-smi command
+    CV_GPU_ROCM_SMI_PATH: str = "rocm_smi_path"     # Path to rocm-smi command (deprecated)
+    CV_GPU_AMD_SMI_PATH: str = "amd_smi_path"       # Path to amd-smi command
     CV_GPU_AMD_TEMP_SENSOR: str = "amd_temp_sensor" # AMD temperature sensor index
 
     # [NPU] section variable names
@@ -248,6 +250,8 @@ class Config:
     CV_AMD_TEMP_EDGE: str = "Temperature (Sensor edge) (C)"
     CV_AMD_TEMP_MEMORY: str = "Temperature (Sensor memory) (C)"
     CV_AMD_TEMP_KEYS: tuple = (CV_AMD_TEMP_JUNCTION, CV_AMD_TEMP_EDGE, CV_AMD_TEMP_MEMORY)
+    # AMD temperature sensor key names (for amd-smi output parsing), in the order of `amd_temp_sensor=`
+    CV_AMD_SMI_TEMP_KEYS: tuple = ("hotspot", "edge", "mem")
 
     # [CONST] section variable names
     CV_CONST_LEVEL: str = "level"   # Constant fan level
@@ -764,7 +768,12 @@ class Config:
             if enabled and gpu_type == "nvidia" and not nvidia_smi_path.strip():
                 raise ValueError(f"[{s}] {self.CV_GPU_NVIDIA_SMI_PATH} is empty")
             rocm_smi_path = parser[s].get(self.CV_GPU_ROCM_SMI_PATH, self.DV_GPU_ROCM_SMI_PATH)
-            if enabled and gpu_type == "amd" and not rocm_smi_path.strip():
+            # `amd-smi` is used if its parameter is specified, otherwise `rocm-smi`.
+            amd_smi_path = parser[s].get(self.CV_GPU_AMD_SMI_PATH, "")
+            use_amd_smi = self.CV_GPU_AMD_SMI_PATH in parser[s]
+            if enabled and gpu_type == "amd" and use_amd_smi and not amd_smi_path.strip():
+                raise ValueError(f"[{s}] {self.CV_GPU_AMD_SMI_PATH} is empty")
+            if enabled and gpu_type == "amd" and not use_amd_smi and not rocm_smi_path.strip():
                 raise ValueError(f"[{s}] {self.CV_GPU_ROCM_SMI_PATH} is empty")
             steps = parser[s].getint(self.CV_STEPS, fallback=self.DV_GPU_STEPS)
             cfg = GpuConfig(
@@ -785,6 +794,7 @@ class Config:
                 gpu_device_ids=gpu_device_ids,
                 nvidia_smi_path=nvidia_smi_path,
                 rocm_smi_path=rocm_smi_path,
+                amd_smi_path=amd_smi_path,
                 amd_temp_sensor=amd_temp_sensor,
                 control_function=self._read_control_function(parser, s, steps),
             )

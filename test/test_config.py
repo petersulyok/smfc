@@ -1233,6 +1233,7 @@ class TestGpuConfigParsing:
         assert gpu.gpu_device_ids == Config.parse_gpu_ids(Config.DV_GPU_DEVICE_IDS)
         assert gpu.nvidia_smi_path == Config.DV_GPU_NVIDIA_SMI_PATH
         assert gpu.rocm_smi_path == Config.DV_GPU_ROCM_SMI_PATH
+        assert gpu.amd_smi_path == ""
         assert gpu.amd_temp_sensor == Config.DV_GPU_AMD_TEMP_SENSOR
         assert gpu.min_temp == Config.DV_GPU_MIN_TEMP
         assert gpu.max_temp == Config.DV_GPU_MAX_TEMP
@@ -1766,11 +1767,13 @@ class TestConfigConstants:
         - ASSERT: entry [0] contains "junction"
         - ASSERT: entry [1] contains "edge"
         - ASSERT: entry [2] contains "memory"
+        - ASSERT: CV_AMD_SMI_TEMP_KEYS has the same sensor order
         """
         assert len(Config.CV_AMD_TEMP_KEYS) == 3
         assert "junction" in Config.CV_AMD_TEMP_KEYS[0].lower()
         assert "edge" in Config.CV_AMD_TEMP_KEYS[1].lower()
         assert "memory" in Config.CV_AMD_TEMP_KEYS[2].lower()
+        assert Config.CV_AMD_SMI_TEMP_KEYS == ("hotspot", "edge", "mem")
 
 
 class TestEdgeCases:
@@ -1828,6 +1831,30 @@ class TestEdgeCases:
         """
         cfg = create_config("[Ipmi]\n[GPU]\nenabled = 1\ngpu_type = amd\nrocm_smi_path = /opt/rocm-smi\n")
         assert cfg.gpu[0].rocm_smi_path == "/opt/rocm-smi"
+        assert cfg.gpu[0].amd_smi_path == ""
+
+    @pytest.mark.parametrize("rocm", ["", "rocm_smi_path = /opt/rocm-smi\n", "rocm_smi_path = \n"],
+                             ids=["only-amd-smi", "both", "rocm-smi-empty"])
+    def test_gpu_custom_amd_smi_path(self, create_config, rocm: str):
+        """Positive unit test for the [GPU] section parser inside Config.__init__(). It contains the following steps:
+        - mock the on-disk config via the create_config fixture (tmp_path-backed)
+        - write [GPU] with gpu_type = amd, amd_smi_path = /opt/amd-smi and the parametrized rocm_smi_path
+        - ASSERT: cfg.gpu[0].amd_smi_path equals "/opt/amd-smi" (a rocm_smi_path beside it causes no error)
+        """
+        cfg = create_config(f"[Ipmi]\n[GPU]\nenabled = 1\ngpu_type = amd\namd_smi_path = /opt/amd-smi\n{rocm}")
+        assert cfg.gpu[0].amd_smi_path == "/opt/amd-smi"
+
+    def test_gpu_empty_amd_smi_path_error(self, create_config_file):
+        """Negative unit test for the [GPU] section parser inside Config.__init__(). It contains the following steps:
+        - mock the on-disk config via the create_config_file fixture (tmp_path-backed)
+        - write [GPU] with gpu_type = amd and amd_smi_path = (empty) and call Config(path)
+        - ASSERT: Config(path) raises ValueError
+        - ASSERT: the error message mentions "amd_smi_path"
+        """
+        config_path = create_config_file("[Ipmi]\n[GPU]\nenabled = 1\ngpu_type = amd\namd_smi_path = \n")
+        with pytest.raises(ValueError) as exc_info:
+            Config(config_path)
+        assert "amd_smi_path" in str(exc_info.value)
 
     @pytest.mark.parametrize(
         "temp_calc",

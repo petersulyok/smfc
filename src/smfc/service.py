@@ -176,7 +176,7 @@ class Service:
             if cfg.gpu_type == "nvidia":
                 path = cfg.nvidia_smi_path
             else:
-                path = cfg.rocm_smi_path
+                path = cfg.amd_smi_path or cfg.rocm_smi_path
             if not os.path.exists(path):
                 return f"ERROR: {path} command cannot be found!"
 
@@ -436,6 +436,12 @@ class Service:
             self.log.msg(Log.LOG_ERROR, "WARNING: the -ne option is deprecated, "
                                         "use the [Ipmi] exit_level=-1 configuration parameter instead.")
             self.config.ipmi.exit_level = Config.EXIT_LEVEL_NONE
+
+        # `rocm-smi` is still supported but AMD replaced it with `amd-smi`.
+        for cfg in self.config.gpu:
+            if cfg.enabled and cfg.gpu_type == "amd" and not cfg.amd_smi_path:
+                self.log.msg(Log.LOG_ERROR, f"WARNING: [{cfg.section}] rocm-smi is deprecated, "
+                                            "use amd-smi with the amd_smi_path= configuration parameter instead.")
 
         # Check run-time dependencies (commands, kernel modules) if `-nd` command line option is not specified.
         if not parsed_results.nd:

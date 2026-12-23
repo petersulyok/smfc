@@ -670,10 +670,46 @@ class TestService:
         assert mock_signal.call_args[0][0] == signal.SIGTERM
         assert service.config.ipmi.exit_level == expected_level
 
-    def test_check_dependencies_amd_p(self, mocker: MockerFixture, td: TestData, tmp_path):
+    @pytest.mark.parametrize(
+        "gpu_params, warning",
+        [
+            pytest.param({Config.CV_GPU_ROCM_SMI_PATH: "/usr/bin/rocm-smi"}, True, id="rocm-smi"),
+            pytest.param({}, True, id="default-rocm-smi"),
+            pytest.param({Config.CV_GPU_AMD_SMI_PATH: "/usr/bin/amd-smi"}, False, id="amd-smi"),
+            pytest.param({Config.CV_GPU_AMD_SMI_PATH: "/usr/bin/amd-smi",
+                          Config.CV_GPU_ROCM_SMI_PATH: "/usr/bin/rocm-smi"}, False, id="both"),
+            pytest.param({Config.CV_GPU_TYPE: "nvidia"}, False, id="nvidia"),
+        ],
+    )
+    def test_run_warns_about_rocm_smi(self, mocker: MockerFixture, td: TestData, gpu_params: dict, warning: bool):
+        """Positive unit test for Service.run() method. It contains the following steps:
+        - mock print() and Service.check_dependencies(), which returns an error, so run() exits with code 7
+          right after the configuration is loaded
+        - build a config file with an enabled [GPU] section and the parametrized SMI parameters
+        - call Service.run() inside pytest.raises(SystemExit)
+        - ASSERT: the deprecation warning of rocm-smi is logged only if rocm-smi will be used
+        """
+        f = "TestService.test_run_warns_about_rocm_smi"
+        my_config = ConfigParser()
+        my_config[Config.CS_IPMI] = {Config.CV_IPMI_COMMAND: td.create_ipmi_command()}
+        my_config[Config.CS_GPU] = {Config.CV_ENABLED: "1", Config.CV_GPU_TYPE: "amd"}
+        my_config[Config.CS_GPU].update(gpu_params)
+        conf_file = td.create_config_file(my_config)
+        mock_print = MagicMock()
+        mocker.patch("builtins.print", mock_print)
+        mocker.patch("smfc.Service.check_dependencies", MagicMock(return_value="ERROR: stop here"))
+        sys.argv = f"smfc.py -o 0 -c {conf_file}".split()
+        with pytest.raises(SystemExit) as cm:
+            Service().run()
+        assert cm.value.code == 7, f"{f}: exit code"
+        output = " ".join(str(c) for c in mock_print.call_args_list)
+        assert ("[GPU] rocm-smi is deprecated" in output) == warning, f"{f}: output: {output}"
+
+    @pytest.mark.parametrize("smi_param", [Config.CV_GPU_ROCM_SMI_PATH, Config.CV_GPU_AMD_SMI_PATH])
+    def test_check_dependencies_amd_p(self, mocker: MockerFixture, td: TestData, tmp_path, smi_param: str):
         """Positive unit test for Service.check_dependencies() method with AMD GPU. It contains the following steps:
         - mock print(), builtins.open() (redirects /proc/modules to a fake module list with coretemp)
-        - build a config with [GPU] enabled=1 / gpu_type=amd and a fake rocm-smi command via `td`
+        - build a config with [GPU] enabled=1 / gpu_type=amd and a fake rocm-smi or amd-smi command via `td`
         - instantiate Service and assign a Config loaded from the temp config file
         - call Service.check_dependencies()
         - ASSERT: check_dependencies() returns an empty string (no missing dependency for AMD GPU)
@@ -688,7 +724,7 @@ class TestService:
 
         ipmi_command = td.create_ipmi_command()
         modules = td.create_text_file("something\ncoretemp\n")
-        rocm_smi_cmd = td.create_command_file('echo "0"')
+        smi_cmd = td.create_command_file('echo "0"')
         mock_print = MagicMock()
         mocker.patch("builtins.print", mock_print)
         original_open = open
@@ -696,7 +732,7 @@ class TestService:
         mocker.patch("builtins.open", mock_open)
 
         config_content = (f"[Ipmi]\ncommand = {ipmi_command}\n"
-                          f"[GPU]\nenabled = 1\ngpu_type = amd\nrocm_smi_path = {rocm_smi_cmd}\n")
+                          f"[GPU]\nenabled = 1\ngpu_type = amd\n{smi_param} = {smi_cmd}\n")
         config_file = tmp_path / "test.conf"
         config_file.write_text(config_content)
 

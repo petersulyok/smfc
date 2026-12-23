@@ -1019,8 +1019,10 @@ error_tolerance=3
 gpu_device_ids=0
 # Path for 'nvidia-smi' command (str, default=/usr/bin/nvidia-smi).
 nvidia_smi_path=/usr/bin/nvidia-smi
-# Path for 'rocm-smi' command (str, default=/usr/bin/rocm-smi)
-rocm_smi_path=/usr/bin/rocm-smi
+# Path for 'amd-smi' command, ROCm 7.0 or newer (str, default=). If it is not specified, 'rocm-smi' is used.
+amd_smi_path=/usr/bin/amd-smi
+# DEPRECATED, use amd_smi_path=. Path for 'rocm-smi' command (str, default=/usr/bin/rocm-smi)
+#rocm_smi_path=/usr/bin/rocm-smi
 
 
 # NPU fan controller: works based on Ascend NPU(s) temperature (npu-smi), e.g. Atlas 300I Duo.

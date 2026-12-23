@@ -526,6 +526,17 @@ echo "        Chip Name                      : MCU"
 """
         return self.create_command_file(file_content)
 
+    def create_amd_smi_command(self, temp_list: List[float]) -> str:
+        """Creates a shell script emulating `amd-smi metric -t --json` (ROCm 7.0 or newer) with fixed temperatures.
+        The script fails if it is called with other arguments."""
+        gpu_data = []
+        for i, v in enumerate(temp_list):
+            sensors = {"edge": v - 2, "hotspot": v, "mem": v - 5}
+            gpu_data.append({"gpu": i, "temperature": {k: {"value": t, "unit": "C"} for k, t in sensors.items()}})
+        file_content = '[ "$*" = "metric -t --json" ] || exit 1\ncat << EOF\n'
+        file_content += json.dumps({"gpu_data": gpu_data}) + "\nEOF\n"
+        return self.create_command_file(file_content)
+
     def create_rocm_smi_command(self, count: int, temp_list: List[float] = None, min_temp: float = 35.0,
                                 max_temp: float = 75.0) -> str:
         """Creates a shell script emulating `rocm-smi -t --json` with gradual temperature changes."""

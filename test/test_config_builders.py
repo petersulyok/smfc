@@ -196,7 +196,7 @@ def create_gpu_config(section="GPU", enabled=False, ipmi_zone=None, temp_calc=Co
                       max_level=Config.DV_GPU_MAX_LEVEL, smoothing=Config.DV_GPU_SMOOTHING,
                       error_tolerance=Config.DV_GPU_ERROR_TOLERANCE, gpu_type=Config.DV_GPU_TYPE, gpu_device_ids=None,
                       nvidia_smi_path=Config.DV_GPU_NVIDIA_SMI_PATH, rocm_smi_path=Config.DV_GPU_ROCM_SMI_PATH,
-                      amd_temp_sensor=Config.DV_GPU_AMD_TEMP_SENSOR, control_function=None):
+                      amd_smi_path="", amd_temp_sensor=Config.DV_GPU_AMD_TEMP_SENSOR, control_function=None):
     """Factory function to create GpuConfig instances for testing without needing a config file.
 
     Args:
@@ -217,6 +217,7 @@ def create_gpu_config(section="GPU", enabled=False, ipmi_zone=None, temp_calc=Co
         gpu_device_ids (list): GPU device IDs (default: [0])
         nvidia_smi_path (str): path to nvidia-smi (default: "/usr/bin/nvidia-smi")
         rocm_smi_path (str): path to rocm-smi (default: "/usr/bin/rocm-smi")
+        amd_smi_path (str): path to amd-smi (default: "" = rocm-smi is used)
         amd_temp_sensor (int): AMD temperature sensor index (default: 0)
 
     Returns:
@@ -228,7 +229,8 @@ def create_gpu_config(section="GPU", enabled=False, ipmi_zone=None, temp_calc=Co
                      temp_calc=temp_calc, steps=steps, sensitivity=sensitivity, polling=polling, min_temp=min_temp,
                      max_temp=max_temp, min_level=min_level, max_level=max_level, smoothing=smoothing,
                      error_tolerance=error_tolerance, gpu_type=gpu_type, gpu_device_ids=device_ids,
-                     nvidia_smi_path=nvidia_smi_path, rocm_smi_path=rocm_smi_path, amd_temp_sensor=amd_temp_sensor,
+                     nvidia_smi_path=nvidia_smi_path, rocm_smi_path=rocm_smi_path, amd_smi_path=amd_smi_path,
+                     amd_temp_sensor=amd_temp_sensor,
                      control_function=control_function if control_function is not None else [])
 
 

@@ -3,6 +3,7 @@
 #   test_gpufc.py (C) 2021-2026, Peter Sulyok
 #   Unit tests for smfc.GpuFc() class.
 #
+import json
 import subprocess
 from typing import List
 import pytest
@@ -17,6 +18,11 @@ from .test_fc_helpers import assert_fc_base_contract, build_gpu_fc, make_bare_gp
 # Field order for the parametrized explicit-configuration init test (GPU-specific gpu_type/ids + base fields).
 INIT_FIELDS = ["gpu_type", "gpu_device_ids", "ipmi_zone", "temp_calc", "steps", "sensitivity", "polling",
                "min_temp", "max_temp", "min_level", "max_level", "smoothing"]
+
+
+def _amd_smi_json(*hotspots) -> str:
+    """Build the output of `amd-smi metric -t --json` with the given hotspot sensor of each GPU."""
+    return json.dumps({"gpu_data": [{"gpu": i, "temperature": {"hotspot": h}} for i, h in enumerate(hotspots)]})
 
 
 class TestGpuFc:
@@ -177,12 +183,15 @@ class TestGpuFc:
             pytest.param("amd", 0, 2, [36.0, 37.0], id="2amd-junction"),
             pytest.param("amd", 1, 2, [36.0, 37.0], id="2amd-edge"),
             pytest.param("amd", 2, 2, [36.0, 37.0], id="2amd-memory"),
+            pytest.param("amd-smi", 0, 4, [33.0, 34.0, 35.0, 38.0], id="4amdsmi-junction"),
+            pytest.param("amd-smi", 1, 2, [36.0, 37.0], id="2amdsmi-edge"),
+            pytest.param("amd-smi", 2, 2, [36.0, 37.0], id="2amdsmi-memory"),
         ],
     )
     def test_get_nth_temp_reads_smi(self, td: TestData, gpu_type: str, amd_temp: int, count: int,
                                     temperatures: List[float]):
         """Positive unit test for GpuFc._get_nth_temp() method. It contains the following steps:
-        - mock nothing in-process; uses a real on-disk nvidia-smi / rocm-smi fake command from TestData
+        - mock nothing in-process; uses a real on-disk nvidia-smi / rocm-smi / amd-smi fake command from TestData
         - create the fake smi command file emitting the parametrized per-device temperatures
         - build a bare GpuFc via make_bare_gpu_fc(config=...) configured for the gpu_type / amd_temp_sensor
         - for each device index i, call fc._get_nth_temp(i)
@@ -192,13 +201,17 @@ class TestGpuFc:
             smi_cmd = td.create_nvidia_smi_command(count, temperatures)
             cfg = create_gpu_config(gpu_type=gpu_type, gpu_device_ids=list(range(count)), polling=2,
                                     amd_temp_sensor=amd_temp, nvidia_smi_path=smi_cmd)
+        elif gpu_type == "amd-smi":
+            smi_cmd = td.create_amd_smi_command(temperatures)
+            cfg = create_gpu_config(gpu_type="amd", gpu_device_ids=list(range(count)), polling=2,
+                                    amd_temp_sensor=amd_temp, amd_smi_path=smi_cmd)
         else:
             smi_cmd = td.create_rocm_smi_command(count, temperatures)
             cfg = create_gpu_config(gpu_type=gpu_type, gpu_device_ids=list(range(count)), polling=2,
                                     amd_temp_sensor=amd_temp, rocm_smi_path=smi_cmd)
         fc = make_bare_gpu_fc(config=cfg)
         amd_offsets = [0.0, -2.0, -5.0]
-        offset = amd_offsets[amd_temp] if gpu_type == "amd" else 0.0
+        offset = amd_offsets[amd_temp] if gpu_type != "nvidia" else 0.0
         for i in range(count):
             assert fc._get_nth_temp(i) == temperatures[i] + offset
 
@@ -228,6 +241,99 @@ class TestGpuFc:
         mocker.patch("smfc.GpuFc._exec_smi", MagicMock(return_value=smi_result))
         with pytest.raises(ValueError):
             fc._get_nth_temp(0)
+
+    def test_get_nth_temp_amd_smi_device_order(self, mocker: MockerFixture):
+        """Positive unit test for GpuFc._get_nth_temp() method with amd-smi. It contains the following steps:
+        - mock smfc.GpuFc._exec_smi (MagicMock returning a CompletedProcess with two GPUs)
+        - build a bare AMD GpuFc via make_bare_gpu_fc(config=...) with gpu_device_ids=[1, 0] and both SMI paths
+        - call fc._get_nth_temp() for both indices
+        - ASSERT: the temperatures follow the order of gpu_device_ids, not the order of the output
+        - ASSERT: amd-smi is executed once with `metric -t --json`, rocm-smi is not executed
+        """
+        f = "TestGpuFc.test_get_nth_temp_amd_smi_device_order"
+        cfg = create_gpu_config(gpu_type="amd", gpu_device_ids=[1, 0], polling=2, amd_smi_path="/opt/smi",
+                                rocm_smi_path="/usr/bin/rocm-smi")
+        fc = make_bare_gpu_fc(config=cfg)
+        stdout = _amd_smi_json({"value": 45, "unit": "C"}, {"value": 55, "unit": "C"})
+        mock_exec = MagicMock(return_value=subprocess.CompletedProcess([], returncode=0, stdout=stdout, stderr=""))
+        mocker.patch("smfc.GpuFc._exec_smi", mock_exec)
+        assert [fc._get_nth_temp(0), fc._get_nth_temp(1)] == [55.0, 45.0], f"{f}: order"
+        mock_exec.assert_called_once_with("/opt/smi", ["metric", "-t", "--json"])
+
+    @pytest.mark.parametrize(
+        "stdout, stderr, message",
+        [
+            pytest.param('{"gpu_data": [{"gpu": 0, "temperature": {"hotspot": "N/A"}}]}', "",
+                         "No 'hotspot' temperature for gpu0", id="sensor-na"),
+            pytest.param('{"gpu_data": [{"gpu": 0, "temperature": {"hotspot": {"value": "N/A"}}}]}', "",
+                         "No 'hotspot' temperature for gpu0", id="value-na"),
+            pytest.param('{"gpu_data": [{"gpu": 0, "temperature": {}}]}', "",
+                         "No 'hotspot' temperature for gpu0", id="sensor-missing"),
+            pytest.param('{"gpu_data": [{"gpu": 0, "temperature": "N/A"}]}', "",
+                         "No 'hotspot' temperature for gpu0", id="temperature-na"),
+            pytest.param('{"gpu_data": [{"gpu": 1, "temperature": {}}]}', "",
+                         "gpu0 not found in amd-smi output", id="gpu-missing"),
+            # ROCm 6.x writes a list without the "gpu_data" key.
+            pytest.param('[{"gpu": 0, "temperature": {"hotspot": {"value": 45, "unit": "C"}}}]', "",
+                         "ROCm 7.0 or newer is required", id="old-list-layout"),
+            pytest.param("{}", "", "'gpu_data' is missing", id="no-gpu-data"),
+            pytest.param('{"error": "No GPU found", "code": 21}', "", "amd-smi error: No GPU found", id="json-error"),
+            # Without the amdgpu driver amd-smi writes its version to stdout and the reason to stderr.
+            pytest.param("AMDSMI Tool: 26.2.2", "ERROR:root:Unable to get devices\nERROR:root:second line",
+                         "(exit code 255): ERROR:root:Unable to get devices", id="no-driver"),
+            pytest.param("", "", "no output", id="empty-output"),
+        ],
+    )
+    def test_get_nth_temp_raises_on_amd_smi_errors(self, mocker: MockerFixture, stdout: str, stderr: str,
+                                                   message: str):
+        """Negative unit test for GpuFc._get_nth_temp() method with amd-smi. It contains the following steps:
+        - mock smfc.GpuFc._exec_smi (MagicMock returning a CompletedProcess with the parametrized output)
+        - build a bare AMD GpuFc via make_bare_gpu_fc(config=...) with amd_smi_path set
+        - call fc._get_nth_temp(0)
+        - ASSERT: ValueError is raised, so FanController.get_temp() applies the error_tolerance budget
+        - ASSERT: the error message contains the parametrized text
+        """
+        f = "TestGpuFc.test_get_nth_temp_raises_on_amd_smi_errors"
+        cfg = create_gpu_config(gpu_type="amd", gpu_device_ids=[0], polling=2, amd_smi_path="/usr/bin/amd-smi")
+        fc = make_bare_gpu_fc(config=cfg)
+        result = subprocess.CompletedProcess([], returncode=255, stdout=stdout, stderr=stderr)
+        mocker.patch("smfc.GpuFc._exec_smi", MagicMock(return_value=result))
+        with pytest.raises(ValueError) as cm:
+            fc._get_nth_temp(0)
+        assert message in str(cm.value), f"{f}: message: {cm.value}"
+
+    @pytest.mark.parametrize(
+        "smi_path, good, bad",
+        [
+            pytest.param({"amd_smi_path": "/usr/bin/amd-smi"},
+                         '{"gpu_data": [{"gpu": 0, "temperature": {"hotspot": {"value": 45}}}, '
+                         '{"gpu": 1, "temperature": {"hotspot": {"value": 50}}}]}',
+                         '{"gpu_data": [{"gpu": 0, "temperature": {"hotspot": "N/A"}}, '
+                         '{"gpu": 1, "temperature": {"hotspot": {"value": 90}}}]}', id="amd-smi"),
+            pytest.param({"rocm_smi_path": "/usr/bin/rocm-smi"},
+                         '{"card0": {"Temperature (Sensor junction) (C)": "45.0"}, '
+                         '"card1": {"Temperature (Sensor junction) (C)": "50.0"}}', "not valid json", id="rocm-smi"),
+        ],
+    )
+    def test_get_nth_temp_amd_drops_old_values(self, mocker: MockerFixture, smi_path: dict, good: str, bad: str):
+        """Negative unit test for GpuFc._get_nth_temp() method on AMD. It contains the following steps:
+        - mock smfc.GpuFc._exec_smi (MagicMock returning a good output first, then a bad output)
+        - build a bare AMD GpuFc via make_bare_gpu_fc(config=...) with two GPUs
+        - read both GPUs, expire the polling window, and read both GPUs again
+        - ASSERT: the first poll returns the temperatures of both GPUs
+        - ASSERT: in the second poll gpu0 raises ValueError
+        - ASSERT: in the second poll gpu1 raises IndexError, its earlier temperature is not returned
+        """
+        f = "TestGpuFc.test_get_nth_temp_amd_drops_old_values"
+        fc = make_bare_gpu_fc(config=create_gpu_config(gpu_type="amd", gpu_device_ids=[0, 1], polling=2, **smi_path))
+        results = [subprocess.CompletedProcess([], returncode=0, stdout=s, stderr="") for s in (good, bad)]
+        mocker.patch("smfc.GpuFc._exec_smi", MagicMock(side_effect=results))
+        assert [fc._get_nth_temp(0), fc._get_nth_temp(1)] == [45.0, 50.0], f"{f}: first poll"
+        fc.smi_called -= 10
+        with pytest.raises(ValueError):
+            fc._get_nth_temp(0)
+        with pytest.raises(IndexError):
+            fc._get_nth_temp(1)
 
     @pytest.mark.parametrize(
         "stdout, gpu_device_ids",
