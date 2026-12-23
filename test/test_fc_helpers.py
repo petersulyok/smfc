@@ -248,7 +248,7 @@ def build_gpu_fc(mocker: MockerFixture, *, gpu_type: str = "nvidia", gpu_device_
         mocker (MockerFixture): pytest-mock fixture
         gpu_type (str): "nvidia" or "amd"
         gpu_device_ids (Optional[List[int]]): GPU device ids (default: the GPU config default ids)
-        **cfg_kwargs: forwarded to create_gpu_config() (e.g. nvidia_smi_path, rocm_smi_path, amd_temp_sensor)
+        **cfg_kwargs: forwarded to create_gpu_config() (e.g. nvidia_smi_path, rocm_smi_path, amd_smi_path)
     Returns:
         FcHarness: the controller plus the references used to build it (td is None for GPU)
     """
@@ -256,6 +256,9 @@ def build_gpu_fc(mocker: MockerFixture, *, gpu_type: str = "nvidia", gpu_device_
     mocker.patch("builtins.print", MagicMock())
     if gpu_type == "nvidia":
         stdout = "40\n" * len(device_ids)
+    elif cfg_kwargs.get("amd_smi_path"):
+        sensors = {"hotspot": {"value": 40, "unit": "C"}}
+        stdout = json.dumps({"gpu_data": [{"gpu": gid, "temperature": sensors} for gid in device_ids]})
     else:
         stdout = json.dumps({f"card{gid}": {"Temperature (Sensor junction) (C)": "40.0"} for gid in device_ids})
     smi_result = subprocess.CompletedProcess([], returncode=0, stdout=stdout)

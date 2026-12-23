@@ -112,6 +112,29 @@ class TestGpuFc:
         assert h.fc.config.amd_temp_sensor == Config.DV_GPU_AMD_TEMP_SENSOR
 
     @pytest.mark.parametrize(
+        "smi_paths, logged, not_logged",
+        [
+            pytest.param({"amd_smi_path": "/opt/amd-smi"}, "amd_smi_path = /opt/amd-smi", "rocm_smi_path",
+                         id="amd-smi"),
+            pytest.param({"rocm_smi_path": "/opt/rocm-smi"}, "rocm_smi_path = /opt/rocm-smi", "amd_smi_path",
+                         id="rocm-smi"),
+        ],
+    )
+    def test_init_logs_used_amd_command(self, mocker: MockerFixture, smi_paths: dict, logged: str, not_logged: str):
+        """Positive unit test for GpuFc.__init__() method on AMD. It contains the following steps:
+        - mock builtins.print, smfc.GpuFc._exec_smi (via build_gpu_fc); Ipmi.__new__ stub
+        - build an AMD GpuFc via build_gpu_fc() with the parametrized SMI path
+        - ASSERT: the initial temperature (40C) is read with the parser of the configured command
+        - ASSERT: the configuration log contains the path of the used command only
+        """
+        f = "TestGpuFc.test_init_logs_used_amd_command"
+        h = build_gpu_fc(mocker, gpu_type="amd", gpu_device_ids=[0, 1], **smi_paths)
+        output = " ".join(str(c) for c in print.call_args_list)     # pylint: disable=no-member
+        assert h.fc.last_per_device_temps == [40.0, 40.0], f"{f}: temperatures"
+        assert logged in output, f"{f}: used command: {output}"
+        assert not_logged not in output, f"{f}: other command: {output}"
+
+    @pytest.mark.parametrize(
         "device_ids",
         [
             pytest.param("#, 0, 1", id="special-char"),
