@@ -1140,9 +1140,10 @@ Important notes:
 3. `[NVME] nvme_names=` is a compulsory parameter for NVME fan controller, and it must be specified in `/dev/disk/by-id/...` form. Please note that the `/dev/nvme0n1` form is not persistent and could change after a reboot!
 4. `[CPU] / [HD] / [NVME] min_level= / max_level=` should be configured in alignment with threshold configuration (see more details in [this chapter](https://github.com/petersulyok/smfc/blob/main/README.md#6-ipmi-fan-control-and-sensor-thresholds)). Be patient, several refinement cycles could happen.
 5. `[CPU] / [HD] / [NVME] / [GPU] / [NPU] control_function=` defines an advanced multi-segment user-defined control function as a list of `temp-level` value pairs (at least 2 pairs, temperatures strictly ascending). When specified, it overrides the linear `min_temp/max_temp/min_level/max_level` form. See [chapter 2.2](https://github.com/petersulyok/smfc/blob/main/README.md#22-advanced-multi-segment-user-defined-function) for details.
-6. Multiple instances of the same fan controller can be created using numbered section names (e.g. `[CPU:0]`, `[CPU:1]`). Each instance has its own full set of parameters and can be assigned to a different IPMI zone with a different fan curve. Two enabled instances of the same type must not share the same IPMI zone. See [chapter 1.4](https://github.com/petersulyok/smfc/blob/main/README.md#14-multiple-fan-curves-per-ipmi-zone) for details.
-7. Several sample configuration files are provided in `./config/samples` folder.
-8. Save/backup your configuration file when you've got the final version. Avoid overwriting if you upgrade to a new version of `smfc`.
+6. `[GPU] amd_smi_path=` is the full path of the `amd-smi` command for AMD GPUs, and it requires ROCm 7.0 or newer. If it is not specified, `smfc` uses the deprecated `rocm-smi` command from `rocm_smi_path=` and logs a warning. If both are specified, `amd-smi` is used. See [chapter 15](https://github.com/petersulyok/smfc/blob/main/README.md#15-faq) for the steps to change from `rocm-smi` to `amd-smi`.
+7. Multiple instances of the same fan controller can be created using numbered section names (e.g. `[CPU:0]`, `[CPU:1]`). Each instance has its own full set of parameters and can be assigned to a different IPMI zone with a different fan curve. Two enabled instances of the same type must not share the same IPMI zone. See [chapter 1.4](https://github.com/petersulyok/smfc/blob/main/README.md#14-multiple-fan-curves-per-ipmi-zone) for details.
+8. Several sample configuration files are provided in `./config/samples` folder.
+9. Save/backup your configuration file when you've got the final version. Avoid overwriting if you upgrade to a new version of `smfc`.
 
 
 ### 11. How to run `smfc`?
@@ -1450,7 +1451,7 @@ amd-smi version
 amd-smi metric -t
 ```
 
-2. Check that the sensor selected by `amd_temp_sensor=` has a value in the last output, not `N/A`. The names are `HOTSPOT` (`0`-junction), `EDGE` (`1`-edge) and `MEM` (`2`-memory). Data center GPUs can have no edge sensor, and integrated GPUs can have an edge sensor only. If your GPUs need different sensors, use a separate `[GPU:0]`, `[GPU:1]` section for each.
+2. Check that the sensor selected by `amd_temp_sensor=` has a value in the last output, not `N/A`. The names are `HOTSPOT` (`0`-junction), `EDGE` (`1`-edge) and `MEM` (`2`-memory). Data center GPUs can have no edge sensor, and integrated GPUs can have an edge sensor only. If your GPUs need different sensors, use a separate `[GPU:0]`, `[GPU:1]` section for each, with different IPMI zones.
 3. If you have more than one GPU, compare the GPU indices of the last output with `gpu_device_ids=`. If a GPU is split into partitions, each partition has its own index, but only the first one can have temperatures. Use the index of the first one.
 4. Add the full path of the command to the `[GPU]` section, and remove `rocm_smi_path=`:
 
