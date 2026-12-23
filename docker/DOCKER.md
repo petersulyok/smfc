@@ -8,8 +8,8 @@ There are three images created for `smfc`:
 
 | Image type          | Tags                            | Base image                      | Pros                                          | Cons                                                         |
 |---------------------|---------------------------------|---------------------------------|-----------------------------------------------|--------------------------------------------------------------|
-| Standard            | `6.6.0` / `latest`              | Alpine Linux 3.24.2             | Small image size                              | GPU/NPU fan controllers not supported                        |
-| NVIDIA GPU-enabled  | `6.6.0-nvidia`/ `latest-nvidia` | Debian 13.7 (slim)              | GPU fan controller supported via `nvidia-smi` | Larger image size; requires NVIDIA Container Toolkit on host |
+| Standard            | `6.6.0` / `latest`              | Alpine Linux 3.24.4             | Small image size                              | GPU/NPU fan controllers not supported                        |
+| NVIDIA GPU-enabled  | `6.6.0-nvidia`/ `latest-nvidia` | Debian 13.8 (slim)              | GPU fan controller supported via `nvidia-smi` | Larger image size; requires NVIDIA Container Toolkit on host |
 | AMD GPU-enabled     | `6.6.0-amd` / `latest-amd`      | Ubuntu 24.04.5 (ROCm 7.2.4)     | GPU fan controller supported via `amd-smi`    | Larger image size; requires `amdgpu` kernel driver on host   |
 
 > Docker image tags changed for GPU-enabled images with the newly implemented AMD GPU support in `smfc v5.4.0`!
@@ -29,8 +29,8 @@ Generic notes for the docker images:
 
 # Standard image
 This image contains the following components:
-- `Alpine Linux` 3.24.2
-- `Python` 3.14.8-r0
+- `Alpine Linux` 3.24.4
+- `Python` 3.14.11-r0
 - `ipmitool` 1.8.19-r1
 - `smartmontools` 7.5-r0
 
@@ -86,7 +86,7 @@ docker compose down
 
 # NVIDIA GPU-enabled image
 This image contains the following components:
-- `Debian Linux` 13.7 (slim)
+- `Debian Linux` 13.8 (slim)
 - `Python` 3.13.5
 - `ipmitool` 1.8.19-9
 - `smartmontools` 7.4-3
@@ -298,7 +298,7 @@ Notes:
 
 # Versions
 See [CHANGELOG.md](https://github.com/petersulyok/smfc/blob/main/CHANGELOG.md) for more details:
-  - **6.6.0** (2026.12.23): Updated to smfc 6.6.0 (Alpine 3.24.2/Debian 13.7 slim/Ubuntu 24.04.5 with amd-smi 26.2.2 and rocm-smi 7.8.0)
+  - **6.6.0** (2026.12.23): Updated to smfc 6.6.0 (Alpine 3.24.4/Debian 13.8 slim/Ubuntu 24.04.5 with amd-smi 26.2.2 and rocm-smi 7.8.0)
   - **6.5.0** (2026.10.19): Updated to smfc 6.5.0 (Alpine 3.24.2/Debian 13.7 slim/Ubuntu 24.04.5 with rocm-smi 7.8.0)
   - **6.4.3** (2026.10.17): Updated to smfc 6.4.3 (Alpine 3.24.2/Debian 13.7 slim/Ubuntu 24.04.5 with rocm-smi 7.8.0)
   - **6.4.2** (2026.09.07): Updated to smfc 6.4.2 (Alpine 3.24.1/Debian 13.6 slim/Ubuntu 24.04.4 with rocm-smi 7.8.0)
