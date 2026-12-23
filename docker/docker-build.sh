@@ -21,7 +21,7 @@ BUILD_IMAGE_NAME="petersulyok/smfc"
 DOCKER_BUILDKIT=1 docker build -t ${BUILD_IMAGE_NAME}:"$BUILD_IMAGE_VERSION" --build-arg BUILD_IMAGE_VERSION="$BUILD_IMAGE_VERSION" -f ./docker/Dockerfile-alpine .
 # 2. debian-based image for nvidia-smi.
 DOCKER_BUILDKIT=1 docker build -t ${BUILD_IMAGE_NAME}:"$BUILD_IMAGE_VERSION-nvidia" --build-arg BUILD_IMAGE_VERSION="$BUILD_IMAGE_VERSION-nvidia" -f ./docker/Dockerfile-gpu-nvidia .
-# 3. ubuntu-based AMD image for rocm-smi.
+# 3. ubuntu-based AMD image for amd-smi and rocm-smi.
 DOCKER_BUILDKIT=1 docker build -t ${BUILD_IMAGE_NAME}:"$BUILD_IMAGE_VERSION-amd" --build-arg BUILD_IMAGE_VERSION="$BUILD_IMAGE_VERSION-amd" -f ./docker/Dockerfile-gpu-amd .
 
 # Set secondary tag (i.e. latest) if specified.

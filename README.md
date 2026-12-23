@@ -1015,7 +1015,7 @@ smoothing=1
 # Inside this budget the last known good temperature is reused, above it smfc stops
 error_tolerance=3
 # GPU device IDs (comma- or space-separated list of int, default=0)
-# These are indices in nvidia-smi temperature report.
+# These are the GPU indices in the report of the SMI command (nvidia-smi, amd-smi or rocm-smi).
 gpu_device_ids=0
 # Path for 'nvidia-smi' command (str, default=/usr/bin/nvidia-smi).
 nvidia_smi_path=/usr/bin/nvidia-smi
@@ -1438,6 +1438,31 @@ systemctl start smfc
 The BMC does not answer IPMI commands during the upgrade, so `smfc` cannot control the fans. If `smfc` runs during the upgrade, it logs errors, and the fans may stay at full speed after it. In this case, restart the service with `systemctl restart smfc`.
 
 On boards using FULL mode, `exit_level=` sets the fan level when `smfc` stops. Use the default value (`100`) for an upgrade, because a lower value or `-1` can leave the fans at a low level with nothing regulating them (see [chapter 1.6](https://github.com/petersulyok/smfc/blob/main/README.md#16-service-termination)). After the upgrade, configure the IPMI thresholds again (see [chapter 6](https://github.com/petersulyok/smfc/blob/main/README.md#6-ipmi-fan-control-and-sensor-thresholds)).
+
+### Q: How can I change from `rocm-smi` to `amd-smi`?
+AMD replaced `rocm-smi` with `amd-smi`, so `smfc` logs a deprecation warning if it uses `rocm-smi`. Follow these steps:
+
+1. Check that `amd-smi` works, and that it is from ROCm 7.0 or newer:
+
+```
+command -v amd-smi
+amd-smi version
+amd-smi metric -t
+```
+
+2. Check that the sensor selected by `amd_temp_sensor=` has a value in the last output, not `N/A`. The names are `HOTSPOT` (`0`-junction), `EDGE` (`1`-edge) and `MEM` (`2`-memory).
+3. If you have more than one GPU, compare the GPU indices of the last output with `gpu_device_ids=`.
+4. Add the full path of the command to the `[GPU]` section, and remove `rocm_smi_path=`:
+
+```
+amd_smi_path=/usr/bin/amd-smi
+```
+
+The packages of the AMD repository install the command to `/opt/rocm/bin/amd-smi`.
+
+5. Restart the service with `systemctl restart smfc`, and check its log.
+
+If your `amd-smi` is older than ROCm 7.0, `smfc` stops at start with an error. Upgrade ROCm, or use `rocm_smi_path=`.
 
 ### Q: How does the author test/use this service?
 The configuration is the following:

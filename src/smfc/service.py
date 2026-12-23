@@ -128,7 +128,7 @@ class Service:
               - ipmitool command
               - if CPU fan controller enabled: either `coretemp` or `k10temp` kernel module
               - if HD fan controller enabled: either `drivetemp` kernel module or `smartctl` command
-              - if GPU fan controller enabled: `nvidia-smi` command
+              - if GPU fan controller enabled: `nvidia-smi`, `amd-smi` or `rocm-smi` command
         Returns:
             str: error string (empty = no errors)
         """
