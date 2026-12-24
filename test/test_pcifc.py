@@ -4,7 +4,7 @@
 #   Unit tests for smfc.PciFc() class.
 #
 import os
-from typing import List
+from typing import List, Optional
 import pyudev
 import pytest
 from mock import MagicMock
@@ -136,7 +136,8 @@ class TestPciFc:
     @staticmethod
     def _build_multi_sensor_fc(mocker: MockerFixture, tmp_path, cards: List[str], sensors: List[int],
                                temps: dict, temp_calc: int = Config.CALC_MAX, hwmon_per_card: int = 1,
-                               file_count: int = 19) -> PciFc:
+                               file_count: int = 19, hwmon_names: Optional[List[str]] = None,
+                               file_counts: Optional[List[int]] = None, hwmon_name: str = "") -> PciFc:
         """Build a PciFc over a real temporary HWMON tree. Only the udev lookups are mocked: the real
         FanController.get_hwmon_paths() resolves the temperature files and _get_nth_temp() reads them.
 
@@ -149,6 +150,9 @@ class TestPciFc:
             temp_calc (int): temperature calculation method
             hwmon_per_card (int): number of HWMON devices per card
             file_count (int): number of tempN_input files per HWMON device
+            hwmon_names (Optional[List[str]]): `name` attribute per HWMON index (default: no name file)
+            file_counts (Optional[List[int]]): tempN_input file count per HWMON index (default: file_count)
+            hwmon_name (str): hwmon_name= of the section
         Returns:
             PciFc: the initialized controller
         """
@@ -158,7 +162,9 @@ class TestPciFc:
             for h in range(hwmon_per_card):
                 node = tmp_path / address / "hwmon" / f"hwmon{h}"
                 node.mkdir(parents=True)
-                for n in range(1, file_count + 1):
+                if hwmon_names is not None:
+                    (node / "name").write_text(f"{hwmon_names[h]}\n")
+                for n in range(1, (file_counts[h] if file_counts is not None else file_count) + 1):
                     (node / f"temp{n}_input").write_text(f"{int(temps.get((c, h, n), 30.0) * 1000)}\n")
                 nodes.append(MagicMock(sys_path=str(node)))
             hwmon_devices[address] = nodes
@@ -173,7 +179,7 @@ class TestPciFc:
         mocker.patch("builtins.print", MagicMock())
         mocker.patch("smfc.pcifc.Devices.from_name", MagicMock(side_effect=devices))
         cfg = create_pci_config(enabled=True, pci_address=list(cards), temp_sensor=list(sensors),
-                                temp_calc=temp_calc)
+                                temp_calc=temp_calc, hwmon_name=hwmon_name)
         return PciFc(Log(Log.LOG_DEBUG, Log.LOG_STDOUT), _Udev(), Ipmi.__new__(Ipmi), cfg)
 
     def test_init_reads_every_listed_sensor(self, mocker: MockerFixture, tmp_path):
@@ -237,6 +243,31 @@ class TestPciFc:
         assert fc.count == 4
         assert fc.device_names() == ["0000:05:00.0/hwmon0/temp3", "0000:05:00.0/hwmon1/temp3",
                                      "0000:05:00.0/hwmon0/temp1", "0000:05:00.0/hwmon1/temp1"]
+
+    def test_sensor_list_on_named_hwmon_device(self, mocker: MockerFixture, tmp_path):
+        """Positive unit test for PciFc with a temp_sensor= list and hwmon_name= together. It contains the following
+        steps:
+        - build four cards, each with two HWMON devices: hwmon0 named dfl_fme_thermal with temp1_input and
+          temp2_input only (at 99 C), and hwmon1 named m10bmc_hwmon with temp1_input .. temp19_input
+        - put temp16 of hwmon1 of the third card at 71 C, every other hwmon1 file at 30 C
+        - build a PciFc with temp_sensor= listing 12 of the 19 sensors, first without hwmon_name=, then with
+          hwmon_name = m10bmc_hwmon
+        - ASSERT: without hwmon_name= PciFc.__init__() raises RuntimeError, because hwmon0 has no temp3_input
+        - ASSERT: with hwmon_name= fc.count is 48, every file is read from hwmon1, and the labels are the card
+          address plus /tempN (one matching HWMON device per card, so no HWMON device name in the label)
+        - ASSERT: get_temp() returns 71 C; the 99 C files of the unselected HWMON device never count
+        """
+        kwargs = {"hwmon_per_card": 2, "hwmon_names": ["dfl_fme_thermal", "m10bmc_hwmon"], "file_counts": [2, 19]}
+        temps = {(c, 0, n): 99.0 for c in range(4) for n in (1, 2)}
+        temps[(2, 1, 16)] = 71.0
+        with pytest.raises(RuntimeError, match="temp3_input"):
+            self._build_multi_sensor_fc(mocker, tmp_path / "all", self.CARDS, self.SENSORS, temps, **kwargs)
+        fc = self._build_multi_sensor_fc(mocker, tmp_path / "named", self.CARDS, self.SENSORS, temps,
+                                         hwmon_name="m10bmc_hwmon", **kwargs)
+        assert fc.count == 48
+        assert all("/hwmon/hwmon1/" in p for p in fc.hwmon_path)
+        assert fc.device_names() == [f"{a}/temp{n}" for a in self.CARDS for n in self.SENSORS]
+        assert fc.get_temp() == 71.0
 
     def test_init_rejects_missing_listed_sensor(self, mocker: MockerFixture, tmp_path):
         """Negative unit test for PciFc.__init__() with a temp_sensor= list. It contains the following steps:
