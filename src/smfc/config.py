@@ -160,6 +160,7 @@ class PciConfig:
     pci_driver: str             # PCI driver name serving the cards (e.g. 'atlantic')
     temp_sensor: List[int]      # HWMON sensor indexes to read (1 = temp1_input), unique, in the given order
     control_function: List[Tuple[int, int]] = field(default_factory=list)  # (T,L) breakpoints, empty = legacy
+    hwmon_name: str = ""         # HWMON device name to read (empty = every HWMON device of the card)
 
 
 @dataclass
@@ -244,6 +245,7 @@ class Config:
     CV_PCI_ID: str = "pci_id"                   # PCI vendor:device ID of the card model
     CV_PCI_DRIVER: str = "pci_driver"           # PCI driver name serving the cards
     CV_PCI_TEMP_SENSOR: str = "temp_sensor"     # HWMON sensor index(es) to read
+    CV_PCI_HWMON_NAME: str = "hwmon_name"       # HWMON device name to read
 
     # AMD temperature sensor key names (for rocm-smi output parsing)
     CV_AMD_TEMP_JUNCTION: str = "Temperature (Sensor junction) (C)"
@@ -947,6 +949,7 @@ class Config:
                 pci_driver=pci_driver,
                 temp_sensor=temp_sensor,
                 control_function=self._read_control_function(parser, s, steps),
+                hwmon_name=parser[s].get(self.CV_PCI_HWMON_NAME, "").strip(),
             )
             self._validate_fan_controller_config(cfg, s)
             result.append(cfg)

@@ -2350,6 +2350,17 @@ class TestPciConfigParsing:
         assert pci.error_tolerance == Config.DV_PCI_ERROR_TOLERANCE
         assert pci.pci_address == []
         assert pci.pci_id == ""
+        assert pci.hwmon_name == ""
+
+    def test_pci_hwmon_name(self, create_config):
+        """Positive unit test for the [PCI] hwmon_name= parameter inside Config.__init__(). It contains the following
+        steps:
+        - mock the on-disk config via the create_config fixture (tmp_path-backed)
+        - write [PCI] with hwmon_name= surrounded by spaces, then instantiate Config
+        - ASSERT: cfg.pci[0].hwmon_name holds the name without the surrounding spaces
+        """
+        cfg = create_config("[Ipmi]\n[PCI]\nenabled = 1\npci_driver = atlantic\nhwmon_name =  m10bmc_hwmon  \n")
+        assert cfg.pci[0].hwmon_name == "m10bmc_hwmon"
 
     def test_pci_disabled_section_needs_no_addressing(self, create_config):
         """Positive unit test for the [PCI] addressing parameters inside Config.__init__(). It contains the

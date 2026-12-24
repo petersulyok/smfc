@@ -314,7 +314,36 @@ class TestPciFc:
         mocker.patch("pyudev.Context.list_devices", MagicMock(return_value=[MockPciDevice("0000:05:00.0")]))
         mocker.patch("smfc.FanController.get_hwmon_paths", MagicMock(return_value=[]))
         cfg = create_pci_config(enabled=True, pci_driver="atlantic")
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="has no HWMON device$"):
+            PciFc(Log(Log.LOG_DEBUG, Log.LOG_STDOUT), pyudev.Context.__new__(pyudev.Context),
+                  Ipmi.__new__(Ipmi), cfg)
+
+    def test_init_passes_hwmon_name(self, mocker: MockerFixture, td: TestData):
+        """Positive unit test for PciFc.__init__() with hwmon_name=. It contains the following steps:
+        - mock build_pci_fc helper (absorbs builtins.print, pyudev.Context.list_devices,
+          smfc.pcifc.Devices.from_name, smfc.FanController.get_hwmon_paths, pyudev.Context.__new__,
+          Ipmi.__new__ mocks)
+        - build a PciFc with two cards and hwmon_name = m10bmc_hwmon
+        - ASSERT: get_hwmon_paths() is called once per card with the configured sensor index and HWMON name
+        - ASSERT: the labels stay the plain card addresses, because each card has one matching HWMON device
+        """
+        h = build_pci_fc(mocker, td, count=2, hwmon_name="m10bmc_hwmon")
+        calls = PciFc.get_hwmon_paths.call_args_list  # pylint: disable=no-member
+        assert [c.args[2:] for c in calls] == [(Config.DV_PCI_TEMP_SENSOR, "m10bmc_hwmon")] * 2
+        assert h.fc.device_names() == td.pci_addresses
+
+    def test_init_rejects_card_without_named_hwmon(self, mocker: MockerFixture):
+        """Negative unit test for PciFc.__init__() when no HWMON device of a card has the configured name. It
+        contains the following steps:
+        - mock builtins.print, pyudev.Context.list_devices (one card) and get_hwmon_paths (no match)
+        - construct a PciFc with hwmon_name = m10bmc_hwmon and expect construction to fail
+        - ASSERT: PciFc.__init__() raises RuntimeError naming the HWMON name, so a typo is caught at startup
+        """
+        mocker.patch("builtins.print", MagicMock())
+        mocker.patch("pyudev.Context.list_devices", MagicMock(return_value=[MockPciDevice("0000:05:00.0")]))
+        mocker.patch("smfc.FanController.get_hwmon_paths", MagicMock(return_value=[]))
+        cfg = create_pci_config(enabled=True, pci_driver="atlantic", hwmon_name="m10bmc_hwmon")
+        with pytest.raises(RuntimeError, match="has no HWMON device named 'm10bmc_hwmon'"):
             PciFc(Log(Log.LOG_DEBUG, Log.LOG_STDOUT), pyudev.Context.__new__(pyudev.Context),
                   Ipmi.__new__(Ipmi), cfg)
 
@@ -429,6 +458,62 @@ class TestGetHwmonPaths:
         udevc = pyudev.Context.__new__(pyudev.Context)
         with pytest.raises(RuntimeError, match="temp3_input"):
             PciFc.get_hwmon_paths(udevc, MagicMock(), 3)
+
+    @staticmethod
+    def _hwmon_tree(tmp_path, nodes: dict) -> List[MagicMock]:
+        """Create HWMON device directories under tmp_path and return mock udev devices for them.
+
+        Args:
+            tmp_path: pytest tmp_path fixture
+            nodes (dict): {directory name: (name attribute or None for no name file, list of sensor indexes)}
+        Returns:
+            List[MagicMock]: one mock HWMON device per directory, carrying its sys_path
+        """
+        devices = []
+        for node, (name, sensors) in nodes.items():
+            path = tmp_path / node
+            path.mkdir()
+            if name is not None:
+                (path / "name").write_text(f"{name}\n")
+            for n in sensors:
+                (path / f"temp{n}_input").write_text("40000\n")
+            devices.append(MagicMock(sys_path=str(path)))
+        return devices
+
+    def test_selects_hwmon_device_by_name(self, mocker: MockerFixture, tmp_path):
+        """Positive unit test for FanController.get_hwmon_paths() with a HWMON name. It contains the following
+        steps:
+        - create two HWMON devices of one card: hwmon1 named dfl_fme_thermal with temp1_input only, and hwmon7
+          named m10bmc_hwmon with temp1_input .. temp19_input (the FPGA card shape)
+        - mock pyudev.Context.list_devices to return both
+        - call get_hwmon_paths() for sensor 17 with name m10bmc_hwmon, then for sensor 1 without a name
+        - ASSERT: with the name only the hwmon7 file is returned, and the hwmon1 device, which has no
+          temp17_input, is skipped instead of raising
+        - ASSERT: without a name both HWMON devices are returned as before
+        """
+        devices = self._hwmon_tree(tmp_path, {"hwmon1": ("dfl_fme_thermal", [1]),
+                                              "hwmon7": ("m10bmc_hwmon", range(1, 20))})
+        mocker.patch("pyudev.Context.list_devices", MagicMock(return_value=devices))
+        udevc = pyudev.Context.__new__(pyudev.Context)
+        assert PciFc.get_hwmon_paths(udevc, MagicMock(), 17, "m10bmc_hwmon") == [
+            str(tmp_path / "hwmon7" / "temp17_input")]
+        assert PciFc.get_hwmon_paths(udevc, MagicMock(), 1) == [str(tmp_path / "hwmon1" / "temp1_input"),
+                                                               str(tmp_path / "hwmon7" / "temp1_input")]
+
+    def test_name_filter_skips_unnamed_and_unmatched_devices(self, mocker: MockerFixture, tmp_path):
+        """Positive unit test for FanController.get_hwmon_paths() and read_hwmon_name(). It contains the following
+        steps:
+        - create one HWMON device without a name file and one named dfl_fme_thermal
+        - mock pyudev.Context.list_devices to return both
+        - ASSERT: read_hwmon_name() returns "" for the device without a name file and the name for the other
+        - ASSERT: get_hwmon_paths() with a name that matches neither returns an empty list (the caller reports it)
+        """
+        devices = self._hwmon_tree(tmp_path, {"hwmon0": (None, [1]), "hwmon1": ("dfl_fme_thermal", [1])})
+        mocker.patch("pyudev.Context.list_devices", MagicMock(return_value=devices))
+        udevc = pyudev.Context.__new__(pyudev.Context)
+        assert PciFc.read_hwmon_name(str(tmp_path / "hwmon0")) == ""
+        assert PciFc.read_hwmon_name(str(tmp_path / "hwmon1")) == "dfl_fme_thermal"
+        assert not PciFc.get_hwmon_paths(udevc, MagicMock(), 1, "m10bmc_hwmon")
 
 
 # End.

@@ -145,16 +145,21 @@ class FanController:
         return (os.path.join(hwmon_device.sys_path, "temp1_input") if hwmon_device is not None else "")
 
     @staticmethod
-    def get_hwmon_paths(udevc: Context, parent_dev: Device, sensor: int = 1) -> List[str]:
+    def get_hwmon_paths(udevc: Context, parent_dev: Device, sensor: int = 1, name: str = "") -> List[str]:
         """Collect the HWMON temperature file of every HWMON device in the subtree of a parent device. The
         `parent=` filter of pyudev is recursive, so a HWMON device attached directly to the parent and one
         attached to a child of it are both found (e.g. a network card exposes its own HWMON device, while an
         NVMe drive exposes it below the `nvme` device).
 
+        With a `name`, only the HWMON devices whose `name` attribute equals it are collected. The filter runs
+        before the sensor file check, so a HWMON device of another name that lacks the sensor file is not an
+        error (e.g. an FPGA card exposing a board BMC HWMON device and a second, unrelated one).
+
         Args:
             udevc (Context): pyudev Context
             parent_dev (Device): parent device
             sensor (int): HWMON sensor index to read (1 = temp1_input)
+            name (str): HWMON device name to select (empty = every HWMON device)
 
         Returns:
             List[str]: temperature file paths, sorted by HWMON device path (empty list if none found)
@@ -165,11 +170,30 @@ class FanController:
         result: List[str] = []
         hwmon_devices = sorted(udevc.list_devices(subsystem="hwmon", parent=parent_dev), key=lambda d: d.sys_path)
         for hwmon_device in hwmon_devices:
+            if name and FanController.read_hwmon_name(hwmon_device.sys_path) != name:
+                continue
             path = os.path.join(hwmon_device.sys_path, f"temp{sensor}_input")
             if not os.path.exists(path):
                 raise RuntimeError(f"'{hwmon_device.sys_path}' has no temp{sensor}_input file")
             result.append(path)
         return result
+
+    @staticmethod
+    def read_hwmon_name(hwmon_path: str) -> str:
+        """Read the `name` attribute of a HWMON device. Unlike the hwmonN index, the name is set by the driver
+        and does not change between boots.
+
+        Args:
+            hwmon_path (str): sysfs path of the HWMON device
+
+        Returns:
+            str: the name, or an empty string if the device has no readable `name` attribute
+        """
+        try:
+            with open(os.path.join(hwmon_path, "name"), "r", encoding="UTF-8") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
 
     def _get_nth_temp(self, index: int) -> float:
         """Get the temperature of the nth element in the hwmon list. Can be overridden by child classes.

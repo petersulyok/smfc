@@ -64,10 +64,11 @@ class PciFc(FanController):
         self.device_labels: List[str] = []
         for device in devices:
             for sensor in cfg.temp_sensor:
-                paths = self.get_hwmon_paths(udevc, device, sensor)
+                paths = self.get_hwmon_paths(udevc, device, sensor, cfg.hwmon_name)
                 if not paths:
+                    named = f" named '{cfg.hwmon_name}'" if cfg.hwmon_name else ""
                     raise RuntimeError(f"[{cfg.section}] '{device.properties['PCI_SLOT_NAME']}' has no HWMON "
-                                       f"device")
+                                       f"device{named}")
                 self.hwmon_path.extend(paths)
                 labels = self._device_labels(device, paths)
                 # With a single sensor the labels stay as they were, so existing dashboards keep their series.
@@ -87,6 +88,8 @@ class PciFc(FanController):
             if cfg.pci_driver:
                 self.log.msg(Log.LOG_CONFIG, f"   pci_driver = {cfg.pci_driver}")
             self.log.msg(Log.LOG_CONFIG, f"   temp_sensor = {cfg.temp_sensor}")
+            if cfg.hwmon_name:
+                self.log.msg(Log.LOG_CONFIG, f"   hwmon_name = {cfg.hwmon_name}")
             self.log.msg(Log.LOG_CONFIG, f"   pci devices = {self.pci_devices}")
 
     @staticmethod
