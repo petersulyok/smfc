@@ -158,7 +158,7 @@ class PciConfig:
     pci_address: List[str]      # PCI slot addresses of the cards (e.g. '0000:05:00.0')
     pci_id: str                 # PCI vendor:device ID of the card model (e.g. '1d6a:07b1')
     pci_driver: str             # PCI driver name serving the cards (e.g. 'atlantic')
-    temp_sensor: int            # HWMON sensor index to read (1 = temp1_input)
+    temp_sensor: List[int]      # HWMON sensor indexes to read (1 = temp1_input), unique, in the given order
     control_function: List[Tuple[int, int]] = field(default_factory=list)  # (T,L) breakpoints, empty = legacy
 
 
@@ -243,7 +243,7 @@ class Config:
     CV_PCI_ADDRESS: str = "pci_address"         # PCI slot addresses of the cards
     CV_PCI_ID: str = "pci_id"                   # PCI vendor:device ID of the card model
     CV_PCI_DRIVER: str = "pci_driver"           # PCI driver name serving the cards
-    CV_PCI_TEMP_SENSOR: str = "temp_sensor"     # HWMON sensor index to read
+    CV_PCI_TEMP_SENSOR: str = "temp_sensor"     # HWMON sensor index(es) to read
 
     # AMD temperature sensor key names (for rocm-smi output parsing)
     CV_AMD_TEMP_JUNCTION: str = "Temperature (Sensor junction) (C)"
@@ -867,6 +867,34 @@ class Config:
                 result.append(item)
         return result
 
+    @classmethod
+    def parse_temp_sensors(cls, value: str, section: str) -> List[int]:
+        """Parse the comma- or space-separated temp_sensor= list of HWMON sensor indexes. Every index is read
+        from every HWMON device of the section, so a duplicate would only count the same file twice: duplicates
+        are removed and the first occurrence keeps its place.
+        Args:
+            value (str): the raw temp_sensor= parameter value
+            section (str): section name for the error message
+        Returns:
+            List[int]: list of unique sensor indexes (each >= 1)
+        Raises:
+            ValueError: empty list, a non-integer item, or an index below 1
+        """
+        items = [item for item in re.split(r"[,\s]+", value.strip()) if item]
+        if not items:
+            raise ValueError(f"[{section}] empty {cls.CV_PCI_TEMP_SENSOR}= parameter")
+        result: List[int] = []
+        for item in items:
+            try:
+                sensor = int(item)
+            except ValueError as e:
+                raise ValueError(f"[{section}] invalid value: {cls.CV_PCI_TEMP_SENSOR} ({item})") from e
+            if sensor < 1:
+                raise ValueError(f"[{section}] invalid value: {cls.CV_PCI_TEMP_SENSOR} ({item}) < 1")
+            if sensor not in result:
+                result.append(sensor)
+        return result
+
     def _parse_pci_sections(self, parser: ConfigParser) -> List[PciConfig]:
         """Parse [PCI], [PCI:0], [PCI:1] ... sections. Only the syntax and the ranges are checked here; the
         devices themselves are resolved later in PciFc.__init__() through the udev database.
@@ -897,9 +925,8 @@ class Config:
                                      f"{self.CV_PCI_DRIVER} can be specified ({', '.join(specified)})")
             if pci_id and not self._PCI_ID_RE.match(pci_id):
                 raise ValueError(f"[{s}] invalid value: {self.CV_PCI_ID} ({pci_id})")
-            temp_sensor = parser[s].getint(self.CV_PCI_TEMP_SENSOR, fallback=self.DV_PCI_TEMP_SENSOR)
-            if temp_sensor < 1:
-                raise ValueError(f"[{s}] invalid value: {self.CV_PCI_TEMP_SENSOR} < 1")
+            temp_sensor = self.parse_temp_sensors(
+                parser[s].get(self.CV_PCI_TEMP_SENSOR, str(self.DV_PCI_TEMP_SENSOR)), s)
             steps = parser[s].getint(self.CV_STEPS, fallback=self.DV_PCI_STEPS)
             cfg = PciConfig(
                 section=s,

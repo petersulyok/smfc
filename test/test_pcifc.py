@@ -83,7 +83,7 @@ class TestPciFc:
         h = build_pci_fc(mocker, td, count=count)
         assert_fc_base_contract(h.fc, h.cfg, count=count, expected=expected, log=h.log, ipmi=h.ipmi)
         assert h.fc.hwmon_path == td.pci_files
-        assert h.fc.config.temp_sensor == Config.DV_PCI_TEMP_SENSOR
+        assert h.fc.config.temp_sensor == [Config.DV_PCI_TEMP_SENSOR]
 
     @pytest.mark.parametrize(
         "addressing",
@@ -127,6 +127,125 @@ class TestPciFc:
         assert len(set(names)) == 3
         for name in names:
             assert name.startswith(td.pci_addresses[0] + "/")
+
+    # The setup this feature was written for: four cards, each with one HWMON device exposing temp1..temp19,
+    # and 12 of the 19 sensors steering the fans.
+    CARDS = ["0000:2a:00.0", "0000:3d:00.0", "0000:99:00.0", "0000:ab:00.0"]
+    SENSORS = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 16, 17]
+
+    @staticmethod
+    def _build_multi_sensor_fc(mocker: MockerFixture, tmp_path, cards: List[str], sensors: List[int],
+                               temps: dict, temp_calc: int = Config.CALC_MAX, hwmon_per_card: int = 1,
+                               file_count: int = 19) -> PciFc:
+        """Build a PciFc over a real temporary HWMON tree. Only the udev lookups are mocked: the real
+        FanController.get_hwmon_paths() resolves the temperature files and _get_nth_temp() reads them.
+
+        Args:
+            mocker (MockerFixture): pytest-mock fixture
+            tmp_path: pytest tmp_path fixture
+            cards (List[str]): PCI slot addresses
+            sensors (List[int]): temp_sensor= list
+            temps (dict): {(card index, hwmon index, sensor): temperature in C}; every other file holds 30 C
+            temp_calc (int): temperature calculation method
+            hwmon_per_card (int): number of HWMON devices per card
+            file_count (int): number of tempN_input files per HWMON device
+        Returns:
+            PciFc: the initialized controller
+        """
+        hwmon_devices = {}
+        for c, address in enumerate(cards):
+            nodes = []
+            for h in range(hwmon_per_card):
+                node = tmp_path / address / "hwmon" / f"hwmon{h}"
+                node.mkdir(parents=True)
+                for n in range(1, file_count + 1):
+                    (node / f"temp{n}_input").write_text(f"{int(temps.get((c, h, n), 30.0) * 1000)}\n")
+                nodes.append(MagicMock(sys_path=str(node)))
+            hwmon_devices[address] = nodes
+
+        class _Udev:  # pylint: disable=too-few-public-methods
+            """udev Context stand-in: lists the HWMON devices of one parent card."""
+            def list_devices(self, subsystem, parent):  # pylint: disable=unused-argument
+                """Return the HWMON devices of the parent card (subsystem is always hwmon here)."""
+                return iter(hwmon_devices[parent.properties["PCI_SLOT_NAME"]])
+
+        devices = [MockPciDevice(a) for a in cards]
+        mocker.patch("builtins.print", MagicMock())
+        mocker.patch("smfc.pcifc.Devices.from_name", MagicMock(side_effect=devices))
+        cfg = create_pci_config(enabled=True, pci_address=list(cards), temp_sensor=list(sensors),
+                                temp_calc=temp_calc)
+        return PciFc(Log(Log.LOG_DEBUG, Log.LOG_STDOUT), _Udev(), Ipmi.__new__(Ipmi), cfg)
+
+    def test_init_reads_every_listed_sensor(self, mocker: MockerFixture, tmp_path):
+        """Positive unit test for PciFc.__init__() with a temp_sensor= list. It contains the following steps:
+        - build four cards with one HWMON device each, exposing temp1_input .. temp19_input on disk
+        - mock only smfc.pcifc.Devices.from_name and the udev HWMON listing (builtins.print is also mocked)
+        - build a PciFc with temp_sensor= listing 12 of the 19 sensors
+        - ASSERT: fc.count is 48 (4 cards x 12 sensors), every sensor is a separate temperature source
+        - ASSERT: fc.hwmon_path lists the files card by card, then in the order of temp_sensor=
+        - ASSERT: no unlisted sensor file (e.g. temp7_input) is read
+        - ASSERT: device_names() appends /tempN to the card address, so every label is unique
+        """
+        fc = self._build_multi_sensor_fc(mocker, tmp_path, self.CARDS, self.SENSORS, {})
+        assert fc.count == 48
+        expected = [str(tmp_path / a / "hwmon" / "hwmon0" / f"temp{n}_input") for a in self.CARDS
+                    for n in self.SENSORS]
+        assert fc.hwmon_path == expected
+        assert not any(p.endswith("/temp7_input") for p in fc.hwmon_path)
+        assert fc.device_names() == [f"{a}/temp{n}" for a in self.CARDS for n in self.SENSORS]
+        assert len(set(fc.device_names())) == 48
+
+    @pytest.mark.parametrize(
+        "temp_calc, expected",
+        [
+            # The hottest listed sensor is temp16 of the third card; the hotter temp7 is not listed.
+            pytest.param(Config.CALC_MAX, 71.0, id="max"),
+            # The coolest listed sensor is temp2 of the first card.
+            pytest.param(Config.CALC_MIN, 25.0, id="min"),
+            # 46 sensors at 30 C, one at 71 C and one at 25 C.
+            pytest.param(Config.CALC_AVG, (46 * 30.0 + 71.0 + 25.0) / 48, id="avg"),
+        ],
+    )
+    def test_get_temp_aggregates_across_sensors_and_cards(self, mocker: MockerFixture, tmp_path, temp_calc: int,
+                                                          expected: float):
+        """Positive unit test for FanController.get_temp() on a PciFc with a temp_sensor= list. It contains the
+        following steps:
+        - build four cards with temp1_input .. temp19_input on disk, all at 30 C except: temp16 of the third
+          card at 71 C, temp2 of the first card at 25 C, and the unlisted temp7 of every card at 99 C
+        - build a PciFc with temp_sensor= listing 12 of the 19 sensors and the parametrized temp_calc=
+        - call get_temp(), which reads every listed file through the real _get_nth_temp()
+        - ASSERT: the result is the min/avg/max over all 48 listed readings, and the unlisted 99 C never counts
+        - ASSERT: last_per_device_temps holds 48 readings
+        """
+        temps = {(0, 0, 2): 25.0, (2, 0, 16): 71.0}
+        temps.update({(c, 0, 7): 99.0 for c in range(4)})
+        fc = self._build_multi_sensor_fc(mocker, tmp_path, self.CARDS, self.SENSORS, temps, temp_calc=temp_calc)
+        assert fc.get_temp() == pytest.approx(expected)
+        assert len(fc.last_per_device_temps) == 48
+
+    def test_init_labels_multi_sensor_multi_hwmon(self, mocker: MockerFixture, tmp_path):
+        """Positive unit test for PciFc.__init__() with a temp_sensor= list on a card with several HWMON devices.
+        It contains the following steps:
+        - build one card with two HWMON devices, each exposing temp1_input .. temp3_input on disk
+        - build a PciFc with temp_sensor = 3, 1
+        - ASSERT: fc.count is 4 (2 HWMON devices x 2 sensors)
+        - ASSERT: the order is sensor (as listed in temp_sensor=), then HWMON device
+        - ASSERT: every label carries the card address, the HWMON device name and the sensor
+        """
+        fc = self._build_multi_sensor_fc(mocker, tmp_path, ["0000:05:00.0"], [3, 1], {}, hwmon_per_card=2,
+                                         file_count=3)
+        assert fc.count == 4
+        assert fc.device_names() == ["0000:05:00.0/hwmon0/temp3", "0000:05:00.0/hwmon1/temp3",
+                                     "0000:05:00.0/hwmon0/temp1", "0000:05:00.0/hwmon1/temp1"]
+
+    def test_init_rejects_missing_listed_sensor(self, mocker: MockerFixture, tmp_path):
+        """Negative unit test for PciFc.__init__() with a temp_sensor= list. It contains the following steps:
+        - build two cards that expose temp1_input .. temp19_input only
+        - build a PciFc with temp_sensor = 1, 20
+        - ASSERT: PciFc.__init__() raises RuntimeError naming temp20_input, so a typo is caught at startup
+        """
+        with pytest.raises(RuntimeError, match="temp20_input"):
+            self._build_multi_sensor_fc(mocker, tmp_path, self.CARDS[:2], [1, 20], {})
 
     def test_init_rejects_different_models_in_pci_address(self, mocker: MockerFixture, td: TestData):
         """Negative unit test for PciFc._validate_same_model() method. It contains the following steps:

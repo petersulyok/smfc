@@ -18,8 +18,10 @@ class PciFc(FanController):
     (e.g. a 10 Gbit network card). The cards are named with one of three parameters - `pci_address=`,
     `pci_id=` or `pci_driver=` - and their HWMON devices are discovered through the udev database.
 
-    One section covers one kind of PCI device, because the section has a single temperature window and a
-    single `temp_sensor=` index. A mixed section would compare temperatures with different safe ranges.
+    One section covers one kind of PCI device, because the section has a single temperature window. A mixed
+    section would compare temperatures with different safe ranges. `temp_sensor=` may list several sensor
+    indexes: every listed sensor of every HWMON device is a separate temperature source, and `temp_calc=`
+    aggregates across all of them (e.g. the maximum of 12 sensors on 4 cards is taken over 48 readings).
     """
 
     config: PciConfig
@@ -55,15 +57,23 @@ class PciFc(FanController):
         self.pci_devices = [d.properties["PCI_SLOT_NAME"] for d in devices]
 
         # Collect the HWMON temperature files. One card can carry several HWMON devices (e.g. a SATA
-        # controller carries one per disk), so the controlled entity is the HWMON device, not the card.
+        # controller carries one per disk), and every listed sensor of a HWMON device is read, so the
+        # controlled entity is one sensor of one HWMON device, not the card. The order is card, then sensor
+        # in the order of temp_sensor=, then HWMON device.
         self.hwmon_path = []
         self.device_labels: List[str] = []
         for device in devices:
-            paths = self.get_hwmon_paths(udevc, device, cfg.temp_sensor)
-            if not paths:
-                raise RuntimeError(f"[{cfg.section}] '{device.properties['PCI_SLOT_NAME']}' has no HWMON device")
-            self.hwmon_path.extend(paths)
-            self.device_labels.extend(self._device_labels(device, paths))
+            for sensor in cfg.temp_sensor:
+                paths = self.get_hwmon_paths(udevc, device, sensor)
+                if not paths:
+                    raise RuntimeError(f"[{cfg.section}] '{device.properties['PCI_SLOT_NAME']}' has no HWMON "
+                                       f"device")
+                self.hwmon_path.extend(paths)
+                labels = self._device_labels(device, paths)
+                # With a single sensor the labels stay as they were, so existing dashboards keep their series.
+                if len(cfg.temp_sensor) > 1:
+                    labels = [f"{label}/temp{sensor}" for label in labels]
+                self.device_labels.extend(labels)
 
         # Initialize FanController class.
         super().__init__(log, ipmi, cfg.section, len(self.hwmon_path))

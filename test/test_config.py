@@ -2197,6 +2197,10 @@ class TestPciConfigParsing:
             pytest.param("max_level", "101", id="max-level-over-100"),
             pytest.param("temp_sensor", "0", id="temp-sensor-zero"),
             pytest.param("temp_sensor", "-1", id="temp-sensor-negative"),
+            pytest.param("temp_sensor", "1, 0", id="temp-sensor-list-with-zero"),
+            pytest.param("temp_sensor", "1, x", id="temp-sensor-list-non-integer"),
+            pytest.param("temp_sensor", "1.5", id="temp-sensor-float"),
+            pytest.param("temp_sensor", " , ", id="temp-sensor-only-separators"),
         ],
     )
     def test_pci_validation_errors(self, create_config_file, param: str, value: str):
@@ -2298,6 +2302,27 @@ class TestPciConfigParsing:
         cfg = create_config(f"[Ipmi]\n[PCI]\nenabled = 1\npci_address = {value}\n")
         assert cfg.pci[0].pci_address == expected
 
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            pytest.param("3", [3], id="single"),
+            pytest.param("1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 16, 17", [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 16, 17],
+                         id="comma-separated"),
+            pytest.param("17 3  9", [17, 3, 9], id="space-separated-order-kept"),
+            pytest.param("1,2,\n\t3", [1, 2, 3], id="multi-line"),
+            pytest.param("2, 1, 2, 1", [2, 1], id="duplicates-removed"),
+        ],
+    )
+    def test_pci_temp_sensor_list(self, create_config, value: str, expected: List[int]):
+        """Positive unit test for the [PCI] temp_sensor= list inside Config.__init__(). It contains the following
+        steps:
+        - mock the on-disk config via the create_config fixture (tmp_path-backed)
+        - parametrize temp_sensor= with a single index, comma, space and multi-line separated lists and duplicates
+        - ASSERT: cfg.pci[0].temp_sensor holds the unique indexes in the order of their first occurrence
+        """
+        cfg = create_config(f"[Ipmi]\n[PCI]\nenabled = 1\npci_driver = atlantic\ntemp_sensor = {value}\n")
+        assert cfg.pci[0].temp_sensor == expected
+
     def test_pci_defaults(self, create_config):
         """Positive unit test for the [PCI] section parser inside Config.__init__(). It contains the following steps:
         - mock the on-disk config via the create_config fixture (tmp_path-backed)
@@ -2313,7 +2338,7 @@ class TestPciConfigParsing:
         assert pci.enabled is True
         assert pci.ipmi_zone == [Config.HD_ZONE]
         assert pci.temp_calc == Config.CALC_MAX
-        assert pci.temp_sensor == Config.DV_PCI_TEMP_SENSOR
+        assert pci.temp_sensor == [Config.DV_PCI_TEMP_SENSOR]
         assert pci.steps == Config.DV_PCI_STEPS
         assert pci.sensitivity == Config.DV_PCI_SENSITIVITY
         assert pci.polling == Config.DV_PCI_POLLING
@@ -2349,9 +2374,9 @@ class TestPciConfigParsing:
         assert len(cfg.pci) == 2
         assert [p.section for p in cfg.pci] == ["PCI", "PCI:1"]
         assert cfg.pci[0].pci_driver == "atlantic"
-        assert cfg.pci[0].temp_sensor == 2
+        assert cfg.pci[0].temp_sensor == [2]
         assert cfg.pci[1].pci_id == "1d6a:07b1"
-        assert cfg.pci[1].temp_sensor == Config.DV_PCI_TEMP_SENSOR
+        assert cfg.pci[1].temp_sensor == [Config.DV_PCI_TEMP_SENSOR]
 
 
 class TestDuplicateZoneValidation:
