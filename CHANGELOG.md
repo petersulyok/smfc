@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- GitHub Actions updated in the workflows. `publish.yml` uses `pypa/gh-action-pypi-publish@v1.14.3`, which removes a withdrawn root certificate from its trust store ([GHSA-5xjx-3w67-w9x9](https://github.com/advisories/GHSA-5xjx-3w67-w9x9)), based on [PR #135](https://github.com/petersulyok/smfc/pull/135) by @vikashagarwal. All workflows use `actions/checkout@v7`, also in [`smfc-deb`](https://github.com/petersulyok/smfc-deb) and [`smfc-rpm`](https://github.com/petersulyok/smfc-rpm), and `publish.yml` and `test.yml` use `astral-sh/setup-uv@v10.4.2`.
+
 ## [6.6.0] - 2026.12.23
 
 ### Added
