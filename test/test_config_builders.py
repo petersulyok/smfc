@@ -154,7 +154,7 @@ def create_pci_config(section="PCI", enabled=False, ipmi_zone=None, temp_calc=Co
                       max_temp=Config.DV_PCI_MAX_TEMP, min_level=Config.DV_PCI_MIN_LEVEL,
                       max_level=Config.DV_PCI_MAX_LEVEL, smoothing=Config.DV_PCI_SMOOTHING,
                       error_tolerance=Config.DV_PCI_ERROR_TOLERANCE, pci_address=None, pci_id="",
-                      pci_driver="", temp_sensor=Config.DV_PCI_TEMP_SENSOR, control_function=None):
+                      pci_driver="", temp_sensor=None, control_function=None, hwmon_name=""):
     """Factory function to create PciConfig instances for testing without needing a config file.
 
     Args:
@@ -174,7 +174,8 @@ def create_pci_config(section="PCI", enabled=False, ipmi_zone=None, temp_calc=Co
         pci_address (list): PCI slot addresses (default: [])
         pci_id (str): PCI vendor:device ID (default: "")
         pci_driver (str): PCI driver name (default: "")
-        temp_sensor (int): HWMON sensor index (default: 1)
+        temp_sensor (list): HWMON sensor indexes (default: [1])
+        hwmon_name (str): HWMON device name to read (default: "" = every HWMON device)
 
     Returns:
         PciConfig: configured PciConfig instance
@@ -185,8 +186,10 @@ def create_pci_config(section="PCI", enabled=False, ipmi_zone=None, temp_calc=Co
                      max_temp=max_temp, min_level=min_level, max_level=max_level, smoothing=smoothing,
                      error_tolerance=error_tolerance,
                      pci_address=pci_address if pci_address is not None else [],
-                     pci_id=pci_id, pci_driver=pci_driver, temp_sensor=temp_sensor,
-                     control_function=control_function if control_function is not None else [])
+                     pci_id=pci_id, pci_driver=pci_driver,
+                     temp_sensor=temp_sensor if temp_sensor is not None else [Config.DV_PCI_TEMP_SENSOR],
+                     control_function=control_function if control_function is not None else [],
+                     hwmon_name=hwmon_name)
 
 
 def create_gpu_config(section="GPU", enabled=False, ipmi_zone=None, temp_calc=Config.CALC_AVG,

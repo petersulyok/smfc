@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`temp_sensor=` of the `PCI` fan controller accepts a list of sensor indexes**, e.g. `temp_sensor=1, 2, 3, 16`. Every listed sensor of every HWMON device of the section is read, and `temp_calc=` aggregates across all of them, so the maximum of several sensors on several cards can drive one IPMI zone. Before, a section read one sensor index, and two sections of the same controller type cannot share an IPMI zone, so this was not possible. Duplicate indexes are removed. A single index works as before, and its device names do not change; with more than one index the device names in `smfc-client` and the HTTP exporter get a `/tempN` suffix (e.g. `0000:2a:00.0/temp16`). Every listed sensor must exist on every HWMON device, otherwise `smfc` stops at startup and names the missing file.
+- **New `hwmon_name=` parameter of the `PCI` fan controller selects the HWMON devices of a card by name.** A card can expose several HWMON devices, e.g. an FPGA card with a board BMC HWMON device and a second, unrelated one, and the section read all of them: the unrelated one was mixed into `temp_calc=`, or it stopped `smfc` at startup because it did not have the `temp_sensor=` file. With `hwmon_name=` only the HWMON devices whose `name` attribute matches are read, and the others are skipped before the sensor file check. The name is set by the driver, so unlike `hwmonN` it does not change between boots. A card without a matching HWMON device stops `smfc` at startup. The default (empty) reads every HWMON device, as before.
+
 ## [6.6.0] - 2026.12.23
 
 ### Added
